@@ -4,9 +4,21 @@
 #include <cstring>
 
 namespace s8 {
-extern "C" Wire s8_global(Runtime *r) {
-  Scope s(*r);
-  return r->own(ObjectValue, s.context->Global());
+// Cache one short, internalized property key. No pointers to borrowed Scoop
+// strings survive the call, and arbitrary key streams cannot grow the cache.
+Local<Value> Runtime::key(Wire value) {
+  if (value.tag != Text || value.length > 128)
+    return decode(value);
+  std::string_view key(static_cast<char *>(value.pointer), value.length);
+  if (interned.IsEmpty() || key != lastKey) {
+    auto str = String::NewFromUtf8(isolate, key.data(),
+                                   NewStringType::kInternalized, value.length)
+                   .ToLocalChecked();
+    lastKey = key;
+    interned.Reset(isolate, str);
+    return str;
+  }
+  return interned.Get(isolate);
 }
 
 extern "C" Wire s8_object(Runtime *r, int32_t length) {
@@ -19,13 +31,13 @@ extern "C" Wire s8_object(Runtime *r, int32_t length) {
 extern "C" Wire s8_get(Runtime *r, Handle *object, Wire key) {
   Scope s(*r);
   auto obj = object ? object->get<Object>(s.isolate) : s.context->Global();
-  return s.result(obj->Get(s.context, r->decode(key)));
+  return s.result(obj->Get(s.context, r->key(key)));
 }
 
 extern "C" Wire s8_set(Runtime *r, Handle *object, Wire key, Wire value) {
   Scope s(*r);
   auto obj = object ? object->get<Object>(s.isolate) : s.context->Global();
-  auto ok = obj->Set(s.context, r->decode(key), r->decode(value));
+  auto ok = obj->Set(s.context, r->key(key), r->decode(value));
   if (ok.IsNothing())
     return s.error();
   s.checkpoint();
@@ -93,9 +105,24 @@ extern "C" void s8_free_text(Wire v) {
   delete[] static_cast<char *>(v.pointer);
 }
 
-extern "C" Wire s8_call(Runtime *r, Handle *fn, Wire receiver, Wire *args,
+extern "C" Wire s8_call(Runtime *r, Wire target, Wire receiver, Wire *args,
                         int32_t count) {
   Scope s(*r);
+  auto self = r->decode(receiver);
+  Local<Function> fn;
+  if (target.tag == Text) {
+    auto obj = self->IsUndefined() ? s.context->Global() : self.As<Object>();
+    Local<Value> value;
+    if (!obj->Get(s.context, r->key(target)).ToLocal(&value))
+      return s.error();
+    if (!value->IsFunction()) {
+      raise(s.isolate, "property is not a function");
+      return s.error();
+    }
+    fn = value.As<Function>();
+  } else {
+    fn = r->decode(target).As<Function>();
+  }
   std::array<Local<Value>, 8> stack;
   std::vector<Local<Value>> heap;
   if (count > static_cast<int32_t>(stack.size()))
@@ -103,15 +130,27 @@ extern "C" Wire s8_call(Runtime *r, Handle *fn, Wire receiver, Wire *args,
   auto *argv = heap.empty() ? stack.data() : heap.data();
   for (int n = 0; n < count; ++n)
     argv[n] = r->decode(args[n]);
-  return s.result(fn->get<Function>(s.isolate)->Call(
-      s.context, r->decode(receiver), count, argv));
+  return s.result(fn->Call(s.context, self, count, argv));
 }
 
 static void invoke(const FunctionCallbackInfo<Value> &info) {
   auto *binding = static_cast<Binding *>(
       info.Data().As<External>()->Value(kExternalPointerTypeTagDefault));
   Frame frame{current(info.GetIsolate()), info};
-  int status = binding->callback(binding->context, &frame, info.Length());
+  // Slot zero is the result. The first eight scalars travel with the
+  // callback, so common calls enter the managed runtime exactly once.
+  Wire slots[9];
+  for (int n = 0; n < info.Length() && n < 8; ++n) {
+    auto arg = info[n];
+    slots[n + 1] =
+        (arg->IsNumber() || arg->IsBoolean() || arg->IsNullOrUndefined())
+            ? frame.runtime->encode(arg)
+            : Wire{Error};
+  }
+  int status =
+      binding->callback(binding->context, &frame, info.Length(), slots);
+  if (status == 1)
+    info.GetReturnValue().Set(frame.runtime->decode(slots[0]));
   if (status == 0)
     raise(info.GetIsolate(), "Scoop callback failed");
 }

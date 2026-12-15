@@ -36,9 +36,6 @@ internal fun nativePump(r: Ptr<Unit>, limit: Int): Wire
 @Extern(name = "s8_collect")
 internal fun nativeCollect(r: Ptr<Unit>): Unit
 
-@Extern(name = "s8_global")
-internal fun nativeGlobal(r: Ptr<Unit>): Wire
-
 @Extern(name = "s8_object")
 internal fun nativeObject(r: Ptr<Unit>, length: Int): Wire
 
@@ -69,7 +66,7 @@ internal fun nativeFreeText(value: Wire): Unit
 @Extern(name = "s8_call")
 internal fun nativeCall(
     r: Ptr<Unit>,
-    h: Ptr<Unit>,
+    target: Wire,
     receiver: Wire,
     args: Ptr<Wire>?,
     count: Int
@@ -79,7 +76,7 @@ internal fun nativeCall(
 internal fun nativeRegister(
     r: Ptr<Unit>,
     name: Wire,
-    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>,
     context: Ptr<Unit>
 ): Wire
 

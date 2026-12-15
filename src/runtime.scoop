@@ -19,7 +19,9 @@ private fun openRuntime(): Ptr<Unit> {
 /** A single isolate and context. Use and close it on the creating thread. */
 public class JsRuntime public constructor() : Closeable {
     private val owner = currentThreadId()
-    private val callbacks = ArrayList<ForeignCallback<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>>()
+    private val callbacks = ArrayList<
+        ForeignCallback<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>
+    >()
     private var raw: Ptr<Unit>? = Some(openRuntime())
 
     internal fun checkThread() {
@@ -107,39 +109,57 @@ public class JsRuntime public constructor() : Closeable {
         }
     }
     public fun call(name: String, vararg args: JsValue): JsValue {
-        val fn = get(name)
-        try {
-            return fn.asFunction().call(*args)
-        } finally {
-            fn.close()
+        val r = address()
+        return withText(name) { key -> invokeJs(this, r, key, Wire(0), args) }
+    }
+    public fun call(name: String, a: Int, b: Int): JsValue {
+        val r = address()
+        return withText(name) { key ->
+            callPair(
+                this,
+                r,
+                key,
+                Wire(0),
+                Wire(3, 0, a.toDouble().toBits()),
+                Wire(3, 0, b.toDouble().toBits())
+            )
         }
     }
-    public fun call(name: String, a: Int, b: Int): JsValue = call(
-        name,
-        JsValue.number(a),
-        JsValue.number(b)
-    )
 
     public fun registerFunction(name: String, body: (Array<JsValue>) -> JsValue) {
         val r = address()
         val js = this
         @Unsafe {
-            val callback = foreignCallback<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>(
-                fun(frame: Ptr<Unit>, count: Int): Int {
+            val callback = foreignCallback<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>(
+                fun(frame: Ptr<Unit>, count: Int, slots: Ptr<Wire>): Int {
                     try {
                         val args = Array<JsValue>(count.toLong()) { index ->
                             @Unsafe {
+                                if (index < 8L) {
+                                    val raw = slots.load(index + 1L)
+                                    if (raw.tag >= 0) return@Array js.decode(raw)
+                                }
                                 return@Array js.decode(nativeArg(frame, index.toInt()))
                             }
                         }
                         val result = body(args)
-                        result
-                            .borrow(js) { v ->
-                                @Unsafe {
-                                    nativeReturn(frame, v, false)
+                        when (result) {
+                            case JsValue.Text(val text) -> {
+                                withText(text) { v ->
+                                    @Unsafe {
+                                        nativeReturn(frame, v, false)
+                                    }
                                 }
+                                return 2
                             }
-                        return 1
+
+                            else -> {
+                                @Unsafe {
+                                    slots.store(result.scalar(js))
+                                }
+                                return 1
+                            }
+                        }
                     } catch (error: Throwable) {
                         val message = if (error is Exception)
                             error.message ?: "Scoop exception"

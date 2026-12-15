@@ -77,6 +77,12 @@ public enum JsValue {
         }
     }
 
+    internal val isText: Boolean
+        get() = when (this) {
+            case JsValue.Text(_) -> true
+            else -> false
+        }
+
     internal fun scalar(js: JsRuntime): Wire = when (this) {
         case JsValue.Undefined -> Wire(0)
         case JsValue.Null -> Wire(1)

@@ -57,7 +57,7 @@ struct Rejection {
 };
 
 struct Frame;
-using Callback = int32_t (*)(void *, Frame *, int32_t);
+using Callback = int32_t (*)(void *, Frame *, int32_t, Wire *);
 struct Binding {
   Callback callback;
   void *context;
@@ -81,7 +81,9 @@ struct Runtime {
   std::unordered_map<std::string, Entry> modules;
   std::deque<Rejection> rejections;
   Inspector *inspector = nullptr;
-  std::string buffer;
+  std::string buffer, lastKey;
+  Global<String> interned;
+  Local<Value> key(Wire value);
   Failure failure;
 
   Local<Context> ctx() { return context.Get(isolate); }

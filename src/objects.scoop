@@ -47,12 +47,9 @@ public open class JsObject internal constructor(internal val ref: JsReference) :
             }
     }
     public fun callMethod(name: String, vararg args: JsValue): JsValue {
-        val fn = get(name)
-        try {
-            return fn.asFunction().apply(value, args)
-        } finally {
-            fn.close()
-        }
+        val js = ref.runtime
+        val r = js.address()
+        return withText(name) { key -> invokeJs(js, r, key, value.scalar(js), args) }
     }
     /** Copy the view range of any TypedArray, DataView or ArrayBuffer. */
     public fun copyBytes(): MutableArray<Byte> {
@@ -85,48 +82,107 @@ public class JsArray internal constructor(ref: JsReference) : JsObject(ref) {
 public class JsFunction internal constructor(ref: JsReference) : JsObject(ref) {
     public fun call(vararg args: JsValue): JsValue = apply(JsValue.Undefined, args)
 
+    public fun call(a: JsValue, b: JsValue): JsValue {
+        val js = ref.runtime
+        val r = js.address()
+        val target = Wire(8, 0, 0L, Some(ref.address()))
+        return callTwo(js, r, target, Wire(0), a, b)
+    }
+
     public fun apply(receiver: JsValue, args: Array<JsValue>): JsValue {
         val js = ref.runtime
         val r = js.address()
-        val h = ref.address()
-        if (args.size > 65535L) throw IllegalArgumentException(Some("too many JS arguments"))
-        val raw = MutableArray<Wire>(args.size) { _ -> Wire(0) }
-        var n = 0L
-        try {
-            while (n < args.size) {
-                val arg = args[n]
-                raw[n] = when (arg) {
-                    case JsValue.Text(val text) ->
-                        withText(text) { v ->
-                            @Unsafe {
-                                return@withText nativeCloneText(v)
-                            }
+        val target = Wire(8, 0, 0L, Some(ref.address()))
+        return receiver.borrow(js) { v -> invokeJs(js, r, target, v, args) }
+    }
+}
+
+@CLayout
+private struct PairStorage(val a: Wire, val b: Wire)
+
+// Use caller-owned stack storage for the common arities. Borrow UTF-8 only
+// when needed. There is no recursion proportional to an argument list.
+internal fun callPair(
+    js: JsRuntime,
+    r: Ptr<Unit>,
+    target: Wire,
+    self: Wire,
+    a: Wire,
+    b: Wire
+): JsValue {
+    var pair = PairStorage(a, b)
+    @Unsafe {
+        return js.decode(nativeCall(r, target, self, Some(addressOf(pair).cast<Wire>()), 2))
+    }
+}
+
+private fun callTwo(
+    js: JsRuntime,
+    r: Ptr<Unit>,
+    target: Wire,
+    self: Wire,
+    a: JsValue,
+    b: JsValue
+): JsValue {
+    if (a.isText || b.isText)
+        return a.borrow(js) { x -> b.borrow(js) { y -> callPair(js, r, target, self, x, y) } }
+    return callPair(js, r, target, self, a.scalar(js), b.scalar(js))
+}
+
+internal fun invokeJs(
+    js: JsRuntime,
+    r: Ptr<Unit>,
+    target: Wire,
+    self: Wire,
+    args: Array<JsValue>
+): JsValue {
+    if (args.size == 0L)
+        @Unsafe {
+            return js.decode(nativeCall(r, target, self, None, 0))
+        }
+    if (args.size == 1L)
+        return args[0]
+            .borrow(js) { arg ->
+                var first = arg
+                @Unsafe {
+                    return@borrow js.decode(nativeCall(r, target, self, Some(addressOf(first)), 1))
+                }
+            }
+    if (args.size == 2L) return callTwo(js, r, target, self, args[0], args[1])
+    if (args.size > 65535L) throw IllegalArgumentException(Some("too many JS arguments"))
+    val raw = MutableArray<Wire>(args.size) { _ -> Wire(0) }
+    var n = 0L
+    try {
+        while (n < args.size) {
+            val arg = args[n]
+            raw[n] = when (arg) {
+                case JsValue.Text(val text) ->
+                    withText(text) { v ->
+                        @Unsafe {
+                            return@withText nativeCloneText(v)
                         }
-                    else -> arg.scalar(js)
-                }
-                n += 1L
+                    }
+                else -> arg.scalar(js)
             }
-            return receiver
-                .borrow(js) { thisArg ->
+            n += 1L
+        }
+        @Unsafe {
+            return raw
+                .withDataPointer<Wire, JsValue> { p, count ->
                     @Unsafe {
-                        return@borrow raw
-                            .withDataPointer<Wire, JsValue> { p, count ->
-                                @Unsafe {
-                                    return@withDataPointer js
-                                        .decode(nativeCall(r, h, thisArg, Some(p), count.toInt()))
-                                }
-                            }
+                        return@withDataPointer js
+                            .decode(nativeCall(r, target, self, Some(p), count.toInt()))
                     }
                 }
-        } finally {
-            while (n > 0L) {
-                n -= 1L
-                val v = raw[n]
-                if (v.tag == 6)
-                    @Unsafe {
-                        nativeFreeText(v)
-                    }
-            }
+        }
+    } finally {
+        while (n > 0L) {
+            n -= 1L
+            val v = raw[n]
+            if (v.tag == 6)
+                @Unsafe {
+                    nativeFreeText(v)
+                }
         }
     }
 }

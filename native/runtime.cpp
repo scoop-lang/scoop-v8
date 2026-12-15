@@ -73,6 +73,7 @@ extern "C" bool s8_close(Runtime *r) {
     r->sweep(true);
     r->rejections.clear();
     r->modules.clear();
+    r->interned.Reset();
     r->context.Reset();
   }
   platform::NotifyIsolateShutdown(platform(), i);
