@@ -129,23 +129,39 @@ public class JsRuntime public constructor() : Closeable {
         }
     }
 
+    private fun argument(frame: Ptr<Unit>, slots: Ptr<Wire>, index: Long): JsValue {
+        @Unsafe {
+            if (index < 8L) {
+                val raw = slots.load(index + 1L)
+                if (raw.tag >= 0) return decode(raw)
+            }
+            return decode(nativeArg(frame, index.toInt()))
+        }
+    }
+
     public fun registerFunction(name: String, body: (Array<JsValue>) -> JsValue) {
+        bind(name) { frame, count, slots ->
+            val args = Array<JsValue>(count.toLong()) { index -> argument(frame, slots, index) }
+            body(args)
+        }
+    }
+
+    /** A fixed-arity host callback with no temporary managed argument array. */
+    public fun registerBinaryFunction(name: String, body: (JsValue, JsValue) -> JsValue) {
+        bind(name) { frame, count, slots ->
+            if (count != 2) throw IllegalArgumentException(Some("expected two arguments"))
+            body(argument(frame, slots, 0L), argument(frame, slots, 1L))
+        }
+    }
+
+    private fun bind(name: String, body: (Ptr<Unit>, Int, Ptr<Wire>) -> JsValue) {
         val r = address()
         val js = this
         @Unsafe {
             val callback = foreignCallback<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>(
                 fun(frame: Ptr<Unit>, count: Int, slots: Ptr<Wire>): Int {
                     try {
-                        val args = Array<JsValue>(count.toLong()) { index ->
-                            @Unsafe {
-                                if (index < 8L) {
-                                    val raw = slots.load(index + 1L)
-                                    if (raw.tag >= 0) return@Array js.decode(raw)
-                                }
-                                return@Array js.decode(nativeArg(frame, index.toInt()))
-                            }
-                        }
-                        val result = body(args)
+                        val result = body(frame, count, slots)
                         when (result) {
                             case JsValue.Text(val text) -> {
                                 withText(text) { v ->
@@ -177,12 +193,17 @@ public class JsRuntime public constructor() : Closeable {
                     }
                 }, 0, ForeignCallbackMode.Reusable
             )
-            callbacks.add(callback)
-            withText(name) { key ->
-                @Unsafe {
-                    check(nativeRegister(r, key, callback.function, callback.context))
+            try {
+                withText(name) { key ->
+                    @Unsafe {
+                        check(nativeRegister(r, key, callback.function, callback.context))
+                    }
                 }
+            } catch (error: Throwable) {
+                releaseForeignCallback(callback)
+                throw error
             }
+            callbacks.add(callback)
         }
     }
 

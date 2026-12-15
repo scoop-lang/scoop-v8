@@ -7,6 +7,13 @@ function fromHost(n) {
   return sum;
 }
 
+function fromPair(n) {
+  const invoke = pair;
+  let sum = 0;
+  for (let i = 0; i < n; ++i) sum += invoke(i & 255, 1);
+  return sum;
+}
+
 function kernel(n) {
   const imul = Math.imul;
   let state = 123;

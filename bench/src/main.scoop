@@ -21,6 +21,7 @@ private fun record(name: String, n: Int, measure: (Int) -> Int) {
 
 private fun bench(js: JsRuntime) {
     js.registerFunction("host") { args -> JsValue.Number(args[0].asDouble() + args[1].asDouble()) }
+    js.registerBinaryFunction("pair") { a, b -> JsValue.Number(a.asDouble() + b.asDouble()) }
     js
         .registerFunction("hostSum") { args ->
             val view = args[0].asObject()
@@ -94,6 +95,8 @@ private fun bench(js: JsRuntime) {
         sum
     }
     record("to_host", 100000) { n -> fromHost.call(JsValue.number(n)).asInt() }
+    val pair = js.get("fromPair").asFunction()
+    record("pair_host", 100000) { n -> pair.call(JsValue.number(n)).asInt() }
     val bytes = Array<Byte>(4096L) { i -> (i % 256L).toByte() }
     val batch = js.get("sumBytes").asFunction()
     val hostBatches = js.get("hostBatches").asFunction()

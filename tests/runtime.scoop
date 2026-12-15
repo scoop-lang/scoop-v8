@@ -101,6 +101,15 @@ private class RuntimeTests {
                 assertTrue(js.eval("try {host()} catch(e) {e.message==='bad args'}").asBoolean())
                 assertEquals(42, js.eval("host(host(40))").asInt())
                 assertEquals(3, count.load())
+                js
+                    .registerBinaryFunction("binary") { a, b ->
+                        JsValue.number(a.asInt() + b.asInt())
+                    }
+                assertEquals(42, js.eval("binary(40,2)").asInt())
+                assertFailsWith<JsException> { js.eval("binary(40)") }
+                assertFailsWith<JsException> {
+                    js.registerFunction("undefined") { _ -> JsValue.Null }
+                }
                 js.registerFunction("echo") { args -> args[0] }
                 assertEquals("🦊", js.eval("echo('🦊')").asString())
                 assertTrue(js.eval("let o={}; echo(o)===o").asBoolean())

@@ -187,15 +187,19 @@ extern "C" Wire s8_register(Runtime *r, Wire name, Callback callback,
       External::New(s.isolate, &binding, kExternalPointerTypeTagDefault);
   Local<Function> function;
   if (!Function::New(s.context, invoke, data, 0, ConstructorBehavior::kThrow)
-           .ToLocal(&function))
+           .ToLocal(&function)) {
+    r->bindings.pop_back();
     return s.error();
+  }
   auto key = r->decode(name).As<String>();
   function->SetName(key);
   auto ok = s.context->Global()->CreateDataProperty(s.context, key, function);
-  if (ok.IsNothing())
-    return s.error();
-  if (!ok.FromJust())
+  if (!ok.FromMaybe(false)) {
+    r->bindings.pop_back();
+    if (ok.IsNothing())
+      return s.error();
     return r->fail("cannot define host function");
+  }
   return {UndefinedValue};
 }
 
