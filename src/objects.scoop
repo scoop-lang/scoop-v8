@@ -52,21 +52,18 @@ public open class JsObject internal constructor(internal val ref: JsReference) :
         return withText(name) { key -> invokeJs(js, r, key, value.scalar(js), args) }
     }
     /** Copy the view range of any TypedArray, DataView or ArrayBuffer. */
-    public fun copyBytes(): MutableArray<Byte> {
+    public fun copyBytes(): Array<Byte> {
         val r = ref.runtime.address()
-        val h = ref.address()
         @Unsafe {
-            val n = nativeCopyBytes(r, h, None, 0L)
-            if (n < 0L) throw IllegalArgumentException(Some("expected ArrayBuffer or a view"))
-            val result = MutableArray<Byte>(n) { _ -> 0 }
-            result
-                .withDataPointer<Byte, Unit> { p, count ->
-                    @Unsafe {
-                        if (nativeCopyBytes(r, h, Some(p), count) != count)
-                            throw IllegalStateException(Some("byte length changed"))
-                    }
-                }
-            return result
+            val bytes = nativeReadBytes(r, ref.address())
+            if (bytes.tag < 0)
+                throw IllegalArgumentException(Some("expected ArrayBuffer or a view"))
+            if (bytes.bits == 0L) return Array<Byte>(0L) { _ -> 0 }
+            try {
+                return copyBytesFromPointer(bytes.pointer!!.cast<Byte>(), bytes.bits)
+            } finally {
+                nativeEndRead(r)
+            }
         }
     }
 }

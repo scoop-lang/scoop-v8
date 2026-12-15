@@ -53,29 +53,38 @@ extern "C" Runtime *s8_open() {
   i->SetMicrotasksPolicy(MicrotasksPolicy::kExplicit);
   i->SetPromiseRejectCallback(promiseEvent);
   installModules(i);
-  Isolate::Scope entered(i);
+  r->resident = Isolate::TryGetCurrent() == nullptr;
+  if (r->resident)
+    i->Enter();
+  Activation entered(i);
   // Snapshot deserialization initializes the thread stack guard again using
   // V8's default. Apply the actual pthread limit after the first entry.
   i->SetStackLimit(limit);
   HandleScope handles(i);
   r->context.Reset(i, Context::New(i));
+  if (r->resident)
+    r->ctx()->Enter();
   return r;
 }
 
 extern "C" bool s8_close(Runtime *r) {
-  if (r->depth)
+  if (r->depth || (r->resident && Isolate::TryGetCurrent() != r->isolate))
     return false;
   auto *i = r->isolate;
   {
-    Isolate::Scope entered(i);
+    Activation entered(i);
     HandleScope handles(i);
     closeInspector(*r);
     r->sweep(true);
     r->rejections.clear();
     r->modules.clear();
     r->interned.Reset();
+    if (r->resident)
+      r->ctx()->Exit();
     r->context.Reset();
   }
+  if (r->resident)
+    i->Exit();
   platform::NotifyIsolateShutdown(platform(), i);
   i->Dispose();
   delete r;
@@ -83,6 +92,7 @@ extern "C" bool s8_close(Runtime *r) {
 }
 
 extern "C" int64_t s8_live(Runtime *r) {
+  Activation entered(r->isolate);
   if (!r->depth)
     r->sweep();
   return r->live;

@@ -7,6 +7,7 @@
 #include <bit>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -77,6 +78,8 @@ struct Runtime {
   Handle *head = nullptr;
   int64_t live = 0;
   int depth = 0;
+  bool resident = false;
+  std::shared_ptr<BackingStore> reading;
   std::deque<Binding> bindings;
   std::unordered_map<std::string, Entry> modules;
   std::deque<Rejection> rejections;
@@ -135,18 +138,36 @@ inline Local<Value> raise(Isolate *isolate, const char *message) {
   return {};
 }
 
+// A runtime opened on an unoccupied owner thread keeps its isolate and
+// context entered until close. Nested and additional isolates are scoped;
+// local handle storage and exception state are always per operation.
+struct Activation {
+  Isolate *switched;
+  explicit Activation(Isolate *i)
+      : switched(Isolate::TryGetCurrent() == i ? nullptr : i) {
+    if (switched)
+      switched->Enter();
+  }
+  ~Activation() {
+    if (switched)
+      switched->Exit();
+  }
+};
+
 struct Scope {
   Runtime &rt;
   Isolate *isolate;
-  Isolate::Scope entered;
+  Activation entered;
   HandleScope handles;
   Local<Context> context;
-  Context::Scope active;
+  std::optional<Context::Scope> active;
   TryCatch caught;
 
   explicit Scope(Runtime &r)
       : rt(r), isolate(r.isolate), entered(isolate), handles(isolate),
-        context(r.ctx()), active(context), caught(isolate) {
+        context(r.ctx()), caught(isolate) {
+    if (!r.resident)
+      active.emplace(context);
     ++rt.depth;
   }
   ~Scope() {

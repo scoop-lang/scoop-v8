@@ -72,25 +72,30 @@ extern "C" Wire s8_bytes(Runtime *r, const void *input, int64_t size) {
   return r->own(ObjectValue, Uint8Array::New(buffer, 0, size));
 }
 
-extern "C" int64_t s8_copy_bytes(Runtime *r, Handle *h, void *output,
-                                 int64_t size) {
+// Hold the off-heap backing store while Scoop copies into a freshly
+// allocated immutable array. No transient zero-filled element loop.
+extern "C" Wire s8_read_bytes(Runtime *r, Handle *h) {
   Scope s(*r);
   auto value = h->get(s.isolate);
+  size_t start = 0, size;
+  Local<ArrayBuffer> buffer;
   if (value->IsArrayBufferView()) {
     auto view = value.As<ArrayBufferView>();
-    if (!output)
-      return view->ByteLength();
-    return view->CopyContents(output, size);
-  }
-  if (value->IsArrayBuffer()) {
-    auto buffer = value.As<ArrayBuffer>();
-    auto length = buffer->ByteLength();
-    if (output && length && length <= static_cast<size_t>(size))
-      std::memcpy(output, buffer->Data(), length);
-    return length;
-  }
-  return -1;
+    size = view->ByteLength();
+    start = view->ByteOffset();
+    buffer = view->Buffer();
+  } else if (value->IsArrayBuffer()) {
+    buffer = value.As<ArrayBuffer>();
+    size = buffer->ByteLength();
+  } else
+    return {Error};
+  if (!size)
+    return {Bytes};
+  r->reading = buffer->GetBackingStore();
+  return {Bytes, 0, static_cast<int64_t>(size),
+          static_cast<char *>(r->reading->Data()) + start};
 }
+extern "C" void s8_end_read(Runtime *r) { r->reading.reset(); }
 
 // Strings in a variable length argument list need storage independent of
 // individual Scoop borrows. Single values use the borrow directly.

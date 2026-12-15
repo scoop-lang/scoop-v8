@@ -166,6 +166,27 @@ private class RuntimeTests {
     }
 
     @Test
+    fun interleavedIsolates() {
+        val first = JsRuntime()
+        val second = JsRuntime()
+        first.eval("var n=1")
+        second.eval("var n=2")
+        first.registerFunction("readOther") { _ -> second.get("n") }
+        second.registerFunction("readOther") { _ -> first.get("n") }
+        assertEquals(2, first.eval("readOther()").asInt())
+        assertEquals(1, second.eval("readOther()").asInt())
+        second
+            .registerFunction("closeOther") { _ ->
+                first.close();
+                JsValue.Undefined
+            }
+        assertFailsWith<JsException> { second.eval("closeOther()") }
+        first.close()
+        assertEquals(2, second.get("n").asInt())
+        second.close()
+    }
+
+    @Test
     fun threadOwnershipAndStack() {
         JsRuntime()
             .use { js ->

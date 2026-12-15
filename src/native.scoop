@@ -54,8 +54,11 @@ internal fun nativeStringify(r: Ptr<Unit>, value: Wire, json: Boolean): Wire
 @Extern(name = "s8_bytes")
 internal fun nativeBytes(r: Ptr<Unit>, input: Ptr<Byte>, size: Long): Wire
 
-@Extern(name = "s8_copy_bytes")
-internal fun nativeCopyBytes(r: Ptr<Unit>, h: Ptr<Unit>, output: Ptr<Byte>?, size: Long): Long
+@Extern(name = "s8_read_bytes")
+internal fun nativeReadBytes(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+
+@Extern(name = "s8_end_read")
+internal fun nativeEndRead(r: Ptr<Unit>): Unit
 
 @Extern(name = "s8_clone_text")
 internal fun nativeCloneText(value: Wire): Wire
