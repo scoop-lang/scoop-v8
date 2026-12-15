@@ -1,0 +1,52 @@
+package scoop.v8.asyncio
+
+import scoop.asyncio.*
+import scoop.test.*
+import scoop.time.Duration
+import scoop.v8.*
+
+@Test
+private class AsyncTests {
+    @Test
+    fun bidirectional() {
+        JsRuntime()
+            .use { js ->
+                eventLoop()
+                    .run {
+                        js
+                            .registerAsyncFunction("later", this) { args ->
+                                currentEventLoop().sleep(Duration.milliseconds(2L))
+                                JsValue.number(args[0].asInt() + 1)
+                            }
+                        js
+                            .registerAsyncFunction("fail", this) { _ ->
+                                throw IllegalArgumentException(Some("bad"))
+                            }
+                        assertEquals(42, js.evalAsync("later(40).then(x=>x+1)").asInt())
+                        assertEquals("bad", js.evalAsync("fail().catch(e=>String(e))").asString())
+                        assertEquals(42, js.evalAsync("42").asInt())
+                        js.defineModule("a", "export const answer=await later(41)")
+                        val m = js.importModule("a")
+                        assertEquals(42, m.await().asObject()["answer"].asInt())
+                        m.close()
+                    }
+            }
+    }
+    @Test
+    fun cancellation() {
+        JsRuntime()
+            .use { js ->
+                eventLoop()
+                    .run {
+                        val deferred = js.deferred()
+                        val waiter = launch { deferred.promise.await() }
+                        yieldCoroutine()
+                        waiter.cancel()
+                        waiter.join()
+                        deferred.resolve(JsValue.number(42))
+                        assertEquals(42, deferred.promise.await().asInt())
+                        deferred.close()
+                    }
+            }
+    }
+}

@@ -1,0 +1,152 @@
+package scoop.v8
+
+/** JS primitives are copied. Reference values share one closeable handle. */
+public enum JsValue {
+    Undefined, Null, Bool(Boolean), Number(Double), BigInt(Long), BigUInt(ULong), Text(String), Ref(
+        JsReference
+    )
+
+    public companion object {
+        public fun number(value: Int): JsValue = JsValue.Number(value.toDouble())
+        public fun number(value: Double): JsValue = JsValue.Number(value)
+    }
+
+    public fun asDouble(): Double = when (this) {
+        case JsValue.Number(val n) -> n
+        else -> throw IllegalArgumentException(Some("expected JS number"))
+    }
+
+    public fun asInt(): Int {
+        val n = asDouble()
+        if (!(n >= -2147483648.0 && n <= 2147483647.0) || n.toInt().toDouble() != n)
+            throw IllegalArgumentException(Some("expected exact Int"))
+        return n.toInt()
+    }
+
+    public fun asBoolean(): Boolean = when (this) {
+        case JsValue.Bool(val b) -> b
+        else -> throw IllegalArgumentException(Some("expected JS boolean"))
+    }
+
+    public fun asString(): String = when (this) {
+        case JsValue.Text(val s) -> s
+        else -> throw IllegalArgumentException(Some("expected JS string"))
+    }
+
+    public fun asLong(): Long = when (this) {
+        case JsValue.BigInt(val n) -> n
+        else -> throw IllegalArgumentException(Some("expected signed 64-bit BigInt"))
+    }
+
+    public fun asULong(): ULong = when (this) {
+        case JsValue.BigUInt(val n) -> n
+
+        case JsValue.BigInt(val n) -> {
+            if (n < 0L) throw IllegalArgumentException(Some("negative BigInt"))
+            n.toULong()
+        }
+
+        else -> throw IllegalArgumentException(Some("expected unsigned 64-bit BigInt"))
+    }
+
+    internal fun reference(tag: Int): JsReference {
+        when (this) {
+            case JsValue.Ref(val ref) -> {
+                if (ref.tag == tag || (tag == 7 && ref.tag >= 7 && ref.tag <= 10)) return ref
+            }
+
+            else -> {}
+        }
+        throw IllegalArgumentException(Some("unexpected JS reference type"))
+    }
+    public fun asObject(): JsObject = JsObject(reference(7))
+    public fun asFunction(): JsFunction = JsFunction(reference(8))
+    public fun asArray(): JsArray = JsArray(reference(9))
+    public fun asPromise(): JsPromise = JsPromise(reference(10))
+    public val isPromise: Boolean
+        get() = when (this) {
+            case JsValue.Ref(val ref) -> ref.tag == 10
+            else -> false
+        }
+
+    /** Closing a reference invalidates every view of that handle. */
+    public fun close() {
+        when (this) {
+            case JsValue.Ref(val ref) -> ref.close()
+            else -> {}
+        }
+    }
+
+    internal fun scalar(js: JsRuntime): Wire = when (this) {
+        case JsValue.Undefined -> Wire(0)
+        case JsValue.Null -> Wire(1)
+        case JsValue.Bool(val b) -> Wire(2, 0, if (b) 1L else 0L)
+        case JsValue.Number(val n) -> Wire(3, 0, n.toBits())
+        case JsValue.BigInt(val n) -> Wire(4, 0, n)
+        case JsValue.BigUInt(val n) -> Wire(5, 0, n.toLong())
+
+        case JsValue.Ref(val ref) -> {
+            if (ref.runtime !== js) throw IllegalArgumentException(Some("different JsRuntime"))
+            Wire(ref.tag, 0, 0L, Some(ref.address()))
+        }
+
+        case JsValue.Text(_) -> throw IllegalStateException(Some("UTF-8 borrow required"))
+    }
+
+    internal fun <T> borrow(js: JsRuntime, body: (Wire) -> T): T = when (this) {
+        case JsValue.Text(val text) -> withText(text, body)
+        else -> body(scalar(js))
+    }
+}
+
+internal fun <T> withText(text: String, body: (Wire) -> T): T {
+    if (text.byteLength > 536870888L) throw IllegalArgumentException(Some("JS string too long"))
+    @Unsafe {
+        return text
+            .withUtf8Bytes<T> { ptr, size ->
+                @Unsafe {
+                    return@withUtf8Bytes body(Wire(6, size.toInt(), 0L, Some(ptr.cast<Unit>())))
+                }
+            }
+    }
+}
+
+internal fun readText(raw: Wire): String {
+    if (raw.length == 0) return ""
+    @Unsafe {
+        return String.fromUtf8(raw.pointer!!.cast<UInt8>(), raw.length.toLong())
+    }
+}
+
+public class JsReference internal constructor(
+    internal val runtime: JsRuntime,
+    internal val tag: Int,
+    private var handle: Ptr<Unit>?
+) : Closeable {
+    internal fun address(): Ptr<Unit> = handle ?:
+        throw IllegalStateException(Some("closed JS handle"))
+
+    public override fun close() {
+        runtime.checkThread()
+        when (handle) {
+            case Some(val h) -> {
+                handle = None
+                @Unsafe {
+                    nativeRelease(h)
+                }
+            }
+
+            case None -> {}
+        }
+    }
+
+    release {
+        when (handle) {
+            case Some(val h) ->
+                @Unsafe {
+                    nativeRelease(h)
+                }
+            case None -> {}
+        }
+    }
+}

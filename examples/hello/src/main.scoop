@@ -1,0 +1,26 @@
+package example
+
+import scoop.platform.concurrent.Thread
+import scoop.platform.concurrent.ThreadAttributes
+import scoop.v8.*
+
+fun main() {
+    val thread = Thread
+        .start(ThreadAttributes(name = "scoop-v8", stackSize = 8388608L)) {
+            JsRuntime()
+                .use { js ->
+                    js
+                        .registerFunction("add") { args ->
+                            JsValue.number(args[0].asInt() + args[1].asInt())
+                        }
+                    val app = js
+                        .defineModule(
+                            "app.js",
+                            "export const answer=await Promise.resolve(add(40, 2))"
+                        )
+                    val exports = app.evaluate().result().asObject()
+                    println(exports["answer"].asInt())
+                }
+        }
+    thread.join()
+}

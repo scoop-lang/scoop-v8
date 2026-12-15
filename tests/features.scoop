@@ -1,0 +1,147 @@
+package scoop.v8
+
+import scoop.test.*
+import scoop.time.Duration
+import scoop.platform.time.sleep
+
+@Test
+private class FeatureTests {
+    @Test
+    fun objectsArraysAndBinary() {
+        JsRuntime()
+            .use { js ->
+                val objectValue = js
+                    .eval("({n:40,add(x){return this.n+x},get bad(){throw 1}})")
+                    .asObject()
+                assertEquals(42, objectValue.callMethod("add", JsValue.number(2)).asInt())
+                assertFailsWith<JsException> { objectValue["bad"] }
+                val key = js.eval("Symbol('key')")
+                objectValue.setProperty(key, JsValue.Text("ok"))
+                assertEquals("ok", objectValue.getProperty(key).asString())
+                val list = js.newArray()
+                list[0] = JsValue.number(42)
+                list[1] = JsValue.Text("x")
+                assertEquals(2, list.size)
+                assertEquals(42, list[0].asInt())
+                assertEquals("[42,\"x\"]", js.stringify(list.value))
+                assertEquals(42, js.parseJson("{\"a\":42}").asObject()["a"].asInt())
+                assertFailsWith<JsException> { js.parseJson("{") }
+                js.set("view", js.bytes("abcd".toByteArray()).value)
+                val view = js.eval("view.subarray(1,3)").asObject()
+                val copy = view.copyBytes()
+                assertEquals(2L, copy.size)
+                assertEquals(98, copy[0].toInt())
+                js.eval("view[1]=0")
+                assertEquals(98, copy[0].toInt())
+                assertEquals(0, view.copyBytes()[0].toInt())
+                assertEquals(4L, js.eval("view.buffer").asObject().copyBytes().size)
+                assertEquals(0L, js.bytes("".toByteArray()).copyBytes().size)
+                assertFailsWith<IllegalArgumentException> { objectValue.copyBytes() }
+            }
+    }
+    @Test
+    fun modules() {
+        JsRuntime()
+            .use { js ->
+                js
+                    .defineModule(
+                        "a/main.js",
+                        "import {inc} from './inc.js'; export function val(){return 41}; export const x=inc();export const url=import.meta.url; globalThis.count=(globalThis.count||0)+1"
+                    )
+                js
+                    .defineModule(
+                        "/a/inc.js",
+                        "import {val} from './main.js'; export function inc(){ return val()+1 }"
+                    )
+                val namespace = js.importModule("/a/main.js").result().asObject()
+                assertEquals(42, namespace["x"].asInt())
+                assertEquals("/a/main.js", namespace["url"].asString())
+                val loaded = js
+                    .eval("import('../a/main.js').then(m=>m.x)", "/dir/test.js")
+                    .asPromise()
+                assertEquals(42, loaded.result().asInt())
+                assertEquals(1, js.get("count").asInt())
+                assertFailsWith<JsException> { js.defineModule("a/main.js", "") }
+                assertFailsWith<JsException> { js.importModule("missing") }
+                assertFailsWith<JsException> { js.eval("import('missing')").asPromise().result() }
+                js.defineModule("fail.js", "throw new Error('failed load')")
+                assertFailsWith<JsException> { js.importModule("fail.js").result() }
+                js.defineModule("async.js", "export default await Promise.resolve(42)")
+                assertEquals(42, js.importModule("async.js").result().asObject()["default"].asInt())
+            }
+    }
+    @Test
+    fun promiseResolutionAndRejection() {
+        JsRuntime()
+            .use { js ->
+                val d = js.deferred()
+                js.set("p", d.promise.value)
+                val p = js.eval("p.then(x=>x+1)").asPromise()
+                assertTrue(p.state == JsPromiseState.Pending)
+                assertFailsWith<JsException> { p.result() }
+                d.resolve(JsValue.number(41))
+                assertTrue(p.state == JsPromiseState.Fulfilled)
+                assertEquals(42, p.result().asInt())
+                assertFailsWith<IllegalStateException> { d.resolve(JsValue.Null) }
+                d.close()
+                val failed = js.deferred()
+                failed.reject(JsValue.Text("denied"))
+                assertTrue(failed.promise.state == JsPromiseState.Rejected)
+                assertFailsWith<JsException> { failed.promise.result() }
+                js
+                    .eval(
+                        "let rejected=Promise.reject(5);rejected.catch(()=>{});Promise.reject(42)"
+                    )
+                    .close()
+                assertEquals(42, js.takeUnhandledRejection()!!.asInt())
+                assertTrue(
+                    when (js.takeUnhandledRejection()) {
+                        case None -> true;
+                        else -> false
+                    }
+                )
+                js.pump()
+            }
+    }
+    @Test
+    fun foregroundTasks() {
+        JsRuntime()
+            .use { js ->
+                val compiled = js
+                    .eval(
+                        "WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])).then(m=>m instanceof WebAssembly.Module)"
+                    )
+                    .asPromise()
+                var attempts = 0
+                while (compiled.state == JsPromiseState.Pending && attempts < 1000) {
+                    if (js.pump(4) == 0) sleep(Duration.milliseconds(1L))
+                    attempts += 1
+                }
+                assertTrue(compiled.result().asBoolean())
+            }
+    }
+
+    @Test
+    fun inspector() {
+        JsRuntime()
+            .use { js ->
+                js
+                    .inspector
+                    .use { session ->
+                        session
+                            .dispatch(
+                                """{"id":1,"method":"Runtime.evaluate","params":{"expression":"'你好'+(40+2)"}}"""
+                            )
+                        val response = js.parseJson(session.receive()!!).asObject()
+                        assertEquals(1, response["id"].asInt())
+                        val value = response["result"]
+                            .asObject()["result"]
+                            .asObject()["value"]
+                            .asString()
+                        assertEquals("你好42", value)
+                        assertTrue(session.receive() == None)
+                    }
+                assertEquals(42, js.eval("42").asInt())
+            }
+    }
+}

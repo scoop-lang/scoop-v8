@@ -1,0 +1,184 @@
+package scoop.v8
+
+import scoop.test.*
+import scoop.text.contains
+import scoop.platform.concurrent.*
+
+private fun churn(js: JsRuntime) {
+    var n = 0
+    while (n < 500) {
+        js.eval("({ n: 1 })")
+        n += 1
+    }
+}
+
+private fun checkWorker() {
+    JsRuntime()
+        .use { js ->
+            val overflow = assertFailsWith<JsException> {
+                js.eval("(function recurse(){ return 1 + recurse() })()")
+            }
+            assertTrue((overflow.message ?: "").contains("RangeError"))
+            assertEquals(42, js.eval("40 + 2").asInt())
+        }
+}
+
+@Test
+private class RuntimeTests {
+    @Test
+    fun primitivesAndScripts() {
+        JsRuntime()
+            .use { js ->
+                assertEquals(42, js.eval("6*7").asInt())
+                assertTrue(
+                    when (js.eval("void 0")) {
+                        case JsValue.Undefined -> true;
+                        else -> false
+                    }
+                )
+                assertTrue(
+                    when (js.eval("null")) {
+                        case JsValue.Null -> true;
+                        else -> false
+                    }
+                )
+                assertTrue(js.eval("true").asBoolean())
+                assertTrue(js.eval("NaN").asDouble().isNaN())
+                assertEquals((-0.0).toBits(), js.eval("-0").asDouble().toBits())
+                assertFailsWith<IllegalArgumentException> { js.eval("0.5").asInt() }
+                val text = "中\u0000🌍"
+                js.set("text", JsValue.Text(text))
+                assertEquals(text, js.get("text").asString())
+                assertEquals("�", js.eval("String.fromCharCode(55296)").asString())
+                js.set("min", JsValue.BigInt(Long.MIN_VALUE))
+                assertEquals(Long.MIN_VALUE, js.get("min").asLong())
+                js.set("max", JsValue.BigUInt(ULong.MAX_VALUE))
+                assertEquals(ULong.MAX_VALUE, js.get("max").asULong())
+                val big = js.eval("2n**100n")
+                assertEquals("1267650600228229401496703205376", js.toJsString(big))
+                big.close()
+                assertTrue(
+                    js.eval("Intl.NumberFormat('de-DE').format(1000) === '1.000'").asBoolean()
+                )
+                js.eval("var n=40")
+                js
+                    .compile("++n", "step.js")
+                    .use { script ->
+                        assertEquals(41, script.run().asInt())
+                        assertEquals(42, script.run().asInt())
+                    }
+            }
+    }
+    @Test
+    fun failures() {
+        JsRuntime()
+            .use { js ->
+                val error = assertFailsWith<JsException> {
+                    js.eval("\nthrow new Error('failure')", "app.js")
+                }
+                assertEquals("app.js", error.file)
+                assertEquals(2, error.line)
+                assertTrue(error.column > 0)
+                assertTrue(error.stack.contains("failure"))
+                assertFailsWith<JsException> { js.compile("let = ;") }
+                assertFailsWith<JsException> { js.eval("throw 42") }
+                assertEquals(42, js.eval("42").asInt())
+            }
+    }
+    @Test
+    fun callbacksAndReentry() {
+        JsRuntime()
+            .use { js ->
+                val count = AtomicInt(0)
+                js
+                    .registerFunction("host") { args ->
+                        count.fetchAdd(1)
+                        if (args.size == 0L) throw IllegalArgumentException(Some("bad args"))
+                        gcCollect()
+                        js.collectGarbage()
+                        JsValue.number(args[0].asInt() + js.eval("1").asInt())
+                    }
+                assertTrue(js.eval("try {host()} catch(e) {e.message==='bad args'}").asBoolean())
+                assertEquals(42, js.eval("host(host(40))").asInt())
+                assertEquals(3, count.load())
+                js.registerFunction("echo") { args -> args[0] }
+                assertEquals("🦊", js.eval("echo('🦊')").asString())
+                assertTrue(js.eval("let o={}; echo(o)===o").asBoolean())
+                js
+                    .registerFunction("end") { _ ->
+                        js.close();
+                        JsValue.Undefined
+                    }
+                assertFailsWith<JsException> { js.eval("end()") }
+                js.eval("function add(a,b){return a+b}")
+                assertEquals(42, js.call("add", 40, 2).asInt())
+                js
+                    .get("add")
+                    .asFunction()
+                    .use { add ->
+                        assertEquals(
+                            "abc",
+                            add.call(JsValue.Text("a"), JsValue.Text("bc")).asString()
+                        )
+                        assertEquals(42, add.call(JsValue.number(2), JsValue.number(40)).asInt())
+                    }
+            }
+    }
+    @Test
+    fun handlesAndGc() {
+        val js = JsRuntime()
+        val item = js.newObject()
+        item["answer"] = JsValue.number(42)
+        js.set("saved", item.value)
+        churn(js)
+        gcCollect()
+        js.collectGarbage()
+        assertEquals(42, item["answer"].asInt())
+        assertTrue(js.liveHandles < 10L)
+        JsRuntime()
+            .use { second ->
+                assertFailsWith<IllegalArgumentException> { second.set("bad", item.value) }
+            }
+        item.close()
+        item.close()
+        assertFailsWith<IllegalStateException> { item["answer"] }
+        val late = js.get("saved").asObject()
+        js.close()
+        js.close()
+        assertFailsWith<IllegalStateException> { late["answer"] }
+        late.close()
+        gcCollect()
+    }
+    @Test
+    fun callbackIdentityAndManyArguments() {
+        JsRuntime()
+            .use { js ->
+                js.registerFunction("host") { args -> args[0] }
+                js.eval("var saved = host")
+                js.registerFunction("host") { _ -> JsValue.number(42) }
+                assertEquals(1, js.eval("saved(1)").asInt())
+                assertEquals(42, js.eval("host()").asInt())
+                val fn = js.eval("(...args)=>args.join('')").asFunction()
+                val args = Array<JsValue>(12L) { _ -> JsValue.Text("xy") }
+                assertEquals("xyxyxyxyxyxyxyxyxyxyxyxy", fn.call(*args).asString())
+                fn.close()
+            }
+    }
+
+    @Test
+    fun threadOwnershipAndStack() {
+        JsRuntime()
+            .use { js ->
+                val a = Thread
+                    .start(ThreadAttributes(name = "v8-a", stackSize = 8388608L)) {
+                        assertFailsWith<IllegalStateException> { js.eval("0") }
+                        assertFailsWith<IllegalStateException> { js.close() }
+                        checkWorker()
+                    }
+                val b = Thread.start { checkWorker() }
+                assertEquals(42, js.eval("42").asInt())
+                a.join()
+                b.join()
+            }
+    }
+}

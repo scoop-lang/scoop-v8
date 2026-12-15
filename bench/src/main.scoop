@@ -1,0 +1,136 @@
+package scoop.bench
+
+import scoop.compiler.includeStr
+import scoop.platform.time.MonotonicTimeSource
+import scoop.v8.*
+
+private const val workload: String = includeStr("../workload.js")
+
+private fun now(): Long {
+    val stamp = MonotonicTimeSource.now()
+    return stamp.seconds * 1000000000L + stamp.nanosecondAdjustment.toLong()
+}
+
+private fun record(name: String, n: Int, measure: (Int) -> Int) {
+    measure(n / 5)
+    val start = now()
+    val sum = measure(n)
+    val elapsed = now() - start
+    println(name + " " + elapsed.toString() + " " + n.toString() + " " + sum.toString())
+}
+
+private fun bench(js: JsRuntime) {
+    js.registerFunction("host") { args -> JsValue.Number(args[0].asDouble() + args[1].asDouble()) }
+    js.eval(workload)
+    val add = js.get("add").asFunction()
+    val kernel = js.get("kernel").asFunction()
+    val fromHost = js.get("fromHost").asFunction()
+    val script = js.compile("21+21")
+    val box = js.eval("box").asObject()
+    val data = Array<Byte>(65536L) { _ -> 7 }
+    val one = JsValue.number(1)
+    var warm = 0
+    while (warm < 6) {
+        kernel.call(JsValue.number(500000))
+        warm += 1
+    }
+    record("kernel", 4000000) { n -> kernel.call(JsValue.number(n)).asInt() }
+    record("eval", 10000) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            sum += js.eval("21+21").asInt();
+            i += 1
+        }
+        sum
+    }
+    record("compiled", 50000) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            sum += script.run().asInt();
+            i += 1
+        }
+        sum
+    }
+    record("property", 100000) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            sum += box["answer"].asInt();
+            i += 1
+        }
+        sum
+    }
+    record("named", 50000) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            sum += js.call("add", i % 256, 1).asInt();
+            i += 1
+        }
+        sum
+    }
+    record("to_js", 100000) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            sum += add.call(JsValue.number(i % 256), one).asInt();
+            i += 1
+        }
+        sum
+    }
+    record("to_host", 100000) { n -> fromHost.call(JsValue.number(n)).asInt() }
+    record("bytes", 512) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            val array = js.bytes(data)
+            sum += array.copyBytes()[(i % 65536).toLong()].toInt()
+            array.close()
+            i += 1
+        }
+        sum
+    }
+}
+
+private fun cycle(n: Int): Int {
+    var sum = 0
+    var i = 0
+    while (i < n) {
+        sum += JsRuntime().use { js -> js.eval("1+1").asInt() }
+        i += 1
+    }
+    return sum
+}
+
+fun main(args: Array<String>) {
+    val start = now()
+    val js = JsRuntime()
+    val opened = now()
+    try {
+        val first = js.eval("21+21").asInt()
+        val evaluated = now()
+        if (args.size > 1L && args[1L] == "cold") {
+            println(first)
+            return
+        }
+        if (args.size > 1L && args[1L] == "cycles") {
+            record("cycles", 1000) { n -> cycle(n) }
+            return
+        }
+        println("open " + (opened - start).toString() + " 1 1")
+        println("first " + (evaluated - opened).toString() + " 1 " + first.toString())
+        if (args.size > 1L && args[1L] == "profile") {
+            var i = 0
+            while (i < 40) {
+                bench(js);
+                i += 1
+            }
+        } else
+            bench(js)
+    } finally {
+        js.close()
+    }
+    record("cycles", 40) { n -> cycle(n) }
+}

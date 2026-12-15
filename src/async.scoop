@@ -1,0 +1,91 @@
+package scoop.v8
+
+public enum JsPromiseState {
+    Pending, Fulfilled, Rejected
+}
+
+public class JsPromise internal constructor(ref: JsReference) : JsObject(ref) {
+    public val runtime: JsRuntime get() = ref.runtime
+    public val state: JsPromiseState
+        get() {
+            @Unsafe {
+                return when (nativeState(runtime.address(), ref.address())) {
+                    case 0 -> JsPromiseState.Pending
+                    case 1 -> JsPromiseState.Fulfilled
+                    else -> JsPromiseState.Rejected
+                }
+            }
+        }
+    /** Read a settled result. A rejection is observed and becomes a JsException. */
+    public fun result(): JsValue {
+        @Unsafe {
+            return runtime.decode(nativeResult(runtime.address(), ref.address()))
+        }
+    }
+}
+
+public class JsDeferred internal constructor(private val resolver: JsReference) : Closeable {
+    public val promise: JsPromise = makePromise(resolver)
+    private var settled = false
+
+    public fun resolve(value: JsValue) {
+        settle(value, false)
+    }
+    public fun reject(reason: JsValue) {
+        settle(reason, true)
+    }
+
+    private fun settle(value: JsValue, reject: Boolean) {
+        val js = resolver.runtime
+        val r = js.address()
+        if (settled) throw IllegalStateException(Some("Promise already settled"))
+        value
+            .borrow(js) { v ->
+                val h = resolver.address()
+                settled = true
+                try {
+                    @Unsafe {
+                        js.check(nativeSettle(r, h, v, reject))
+                    }
+                } finally {
+                    resolver.close()
+                }
+            }
+    }
+    public override fun close() {
+        resolver.close()
+        promise.close()
+    }
+}
+
+private fun makePromise(resolver: JsReference): JsPromise {
+    val js = resolver.runtime
+    @Unsafe {
+        return js.decode(nativePromise(js.address(), resolver.address())).asPromise()
+    }
+}
+
+/** One in-process DevTools Protocol session per runtime, opened lazily. */
+public class JsInspector internal constructor(private val js: JsRuntime) : Closeable {
+    public fun dispatch(json: String) {
+        val r = js.address()
+        withText(json) { v ->
+            @Unsafe {
+                js.check(nativeInspect(r, v))
+            }
+        }
+    }
+    public fun receive(): String? {
+        @Unsafe {
+            val result = nativeInspect(js.address(), Wire(0))
+            js.check(result)
+            if (result.tag == 0) return None
+            return Some(readText(result))
+        }
+    }
+    public override fun close() {
+        @Unsafe {
+            js.check(nativeInspect(js.address(), Wire(1)))
+        }
+    }
+}

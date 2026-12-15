@@ -1,0 +1,132 @@
+package scoop.v8
+
+public class JsScript internal constructor(private val ref: JsReference) : Closeable {
+    public fun run(): JsValue {
+        val js = ref.runtime
+        @Unsafe {
+            return js.decode(nativeRun(js.address(), ref.address()))
+        }
+    }
+    public override fun close() {
+        ref.close()
+    }
+}
+
+public open class JsObject internal constructor(internal val ref: JsReference) : Closeable {
+    public val value: JsValue get() = JsValue.Ref(ref)
+    public override fun close() {
+        ref.close()
+    }
+
+    public operator fun get(name: String): JsValue = getProperty(JsValue.Text(name))
+    public operator fun set(name: String, value: JsValue) {
+        setProperty(JsValue.Text(name), value)
+    }
+
+    public fun getProperty(key: JsValue): JsValue {
+        val js = ref.runtime
+        val r = js.address()
+        return key
+            .borrow(js) { k ->
+                @Unsafe {
+                    return@borrow js.decode(nativeGet(r, Some(ref.address()), k))
+                }
+            }
+    }
+    public fun setProperty(key: JsValue, value: JsValue) {
+        val js = ref.runtime
+        val r = js.address()
+        key
+            .borrow(js) { k ->
+                value
+                    .borrow(js) { v ->
+                        @Unsafe {
+                            js.check(nativeSet(r, Some(ref.address()), k, v))
+                        }
+                    }
+            }
+    }
+    public fun callMethod(name: String, vararg args: JsValue): JsValue {
+        val fn = get(name)
+        try {
+            return fn.asFunction().apply(value, args)
+        } finally {
+            fn.close()
+        }
+    }
+    /** Copy the view range of any TypedArray, DataView or ArrayBuffer. */
+    public fun copyBytes(): MutableArray<Byte> {
+        val r = ref.runtime.address()
+        val h = ref.address()
+        @Unsafe {
+            val n = nativeCopyBytes(r, h, None, 0L)
+            if (n < 0L) throw IllegalArgumentException(Some("expected ArrayBuffer or a view"))
+            val result = MutableArray<Byte>(n) { _ -> 0 }
+            result
+                .withDataPointer<Byte, Unit> { p, count ->
+                    @Unsafe {
+                        if (nativeCopyBytes(r, h, Some(p), count) != count)
+                            throw IllegalStateException(Some("byte length changed"))
+                    }
+                }
+            return result
+        }
+    }
+}
+
+public class JsArray internal constructor(ref: JsReference) : JsObject(ref) {
+    public val size: Int get() = get("length").asInt()
+    public operator fun get(index: Int): JsValue = getProperty(JsValue.number(index))
+    public operator fun set(index: Int, value: JsValue) {
+        setProperty(JsValue.number(index), value)
+    }
+}
+
+public class JsFunction internal constructor(ref: JsReference) : JsObject(ref) {
+    public fun call(vararg args: JsValue): JsValue = apply(JsValue.Undefined, args)
+
+    public fun apply(receiver: JsValue, args: Array<JsValue>): JsValue {
+        val js = ref.runtime
+        val r = js.address()
+        val h = ref.address()
+        if (args.size > 65535L) throw IllegalArgumentException(Some("too many JS arguments"))
+        val raw = MutableArray<Wire>(args.size) { _ -> Wire(0) }
+        var n = 0L
+        try {
+            while (n < args.size) {
+                val arg = args[n]
+                raw[n] = when (arg) {
+                    case JsValue.Text(val text) ->
+                        withText(text) { v ->
+                            @Unsafe {
+                                return@withText nativeCloneText(v)
+                            }
+                        }
+                    else -> arg.scalar(js)
+                }
+                n += 1L
+            }
+            return receiver
+                .borrow(js) { thisArg ->
+                    @Unsafe {
+                        return@borrow raw
+                            .withDataPointer<Wire, JsValue> { p, count ->
+                                @Unsafe {
+                                    return@withDataPointer js
+                                        .decode(nativeCall(r, h, thisArg, Some(p), count.toInt()))
+                                }
+                            }
+                    }
+                }
+        } finally {
+            while (n > 0L) {
+                n -= 1L
+                val v = raw[n]
+                if (v.tag == 6)
+                    @Unsafe {
+                        nativeFreeText(v)
+                    }
+            }
+        }
+    }
+}

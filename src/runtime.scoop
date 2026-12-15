@@ -1,0 +1,268 @@
+package scoop.v8
+
+import scoop.platform.concurrent.currentThreadId
+
+public class JsException internal constructor(
+    message: String,
+    public val file: String,
+    public val line: Int,
+    public val column: Int,
+    public val stack: String
+) : Exception(Some(message))
+
+private fun openRuntime(): Ptr<Unit> {
+    @Unsafe {
+        return nativeOpen() ?: throw IllegalStateException(Some("insufficient stack for V8"))
+    }
+}
+
+/** A single isolate and context. Use and close it on the creating thread. */
+public class JsRuntime public constructor() : Closeable {
+    private val owner = currentThreadId()
+    private val callbacks = ArrayList<ForeignCallback<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>>()
+    private var raw: Ptr<Unit>? = Some(openRuntime())
+
+    internal fun checkThread() {
+        if (owner != currentThreadId())
+            throw IllegalStateException(Some("JsRuntime used on the wrong thread"))
+    }
+
+    internal fun address(): Ptr<Unit> {
+        checkThread()
+        return raw ?: throw IllegalStateException(Some("closed JsRuntime"))
+    }
+
+    public override fun close() {
+        checkThread()
+        val r = raw ?: return
+        @Unsafe {
+            if (!nativeClose(r)) throw IllegalStateException(Some("cannot close active JsRuntime"))
+            raw = None
+            for (callback in callbacks)
+                releaseForeignCallback(callback)
+            callbacks.clear()
+        }
+    }
+
+    internal fun failure(): JsException {
+        val r = address()
+        @Unsafe {
+            val pos = nativeError(r, 3)
+            return JsException(
+                readText(nativeError(r, 0)), readText(nativeError(r, 1)),
+                pos.length, pos.bits.toInt(), readText(nativeError(r, 2))
+            )
+        }
+    }
+
+    internal fun check(result: Wire) {
+        if (result.tag < 0) throw failure()
+    }
+
+    internal fun decode(result: Wire): JsValue = when (result.tag) {
+        case - 1 -> throw failure()
+        case 0 -> JsValue.Undefined
+        case 1 -> JsValue.Null
+        case 2 -> JsValue.Bool(result.bits != 0L)
+        case 3 -> JsValue.Number(Double.fromBits(result.bits))
+        case 4 -> JsValue.BigInt(result.bits)
+        case 5 -> JsValue.BigUInt(result.bits.toULong())
+        case 6 -> JsValue.Text(readText(result))
+        else -> JsValue.Ref(JsReference(this, result.tag, result.pointer))
+    }
+
+    private fun script(source: String, file: String, compile: Boolean): JsValue {
+        val r = address()
+        return withText(source) { code ->
+            withText(file) { name ->
+                @Unsafe {
+                    return@withText decode(nativeScript(r, code, name, compile))
+                }
+            }
+        }
+    }
+
+    public fun eval(source: String, file: String = "eval.js"): JsValue = script(source, file, false)
+    public fun compile(source: String, file: String = "eval.js"): JsScript = JsScript(
+        script(source, file, true).reference(13)
+    )
+
+    public fun get(name: String): JsValue {
+        val r = address()
+        return withText(name) { key ->
+            @Unsafe {
+                return@withText decode(nativeGet(r, None, key))
+            }
+        }
+    }
+    public fun set(name: String, value: JsValue) {
+        val r = address()
+        withText(name) { key ->
+            value
+                .borrow(this) { v ->
+                    @Unsafe {
+                        check(nativeSet(r, None, key, v))
+                    }
+                }
+        }
+    }
+    public fun call(name: String, vararg args: JsValue): JsValue {
+        val fn = get(name)
+        try {
+            return fn.asFunction().call(*args)
+        } finally {
+            fn.close()
+        }
+    }
+    public fun call(name: String, a: Int, b: Int): JsValue = call(
+        name,
+        JsValue.number(a),
+        JsValue.number(b)
+    )
+
+    public fun registerFunction(name: String, body: (Array<JsValue>) -> JsValue) {
+        val r = address()
+        val js = this
+        @Unsafe {
+            val callback = foreignCallback<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>(
+                fun(frame: Ptr<Unit>, count: Int): Int {
+                    try {
+                        val args = Array<JsValue>(count.toLong()) { index ->
+                            @Unsafe {
+                                return@Array js.decode(nativeArg(frame, index.toInt()))
+                            }
+                        }
+                        val result = body(args)
+                        result
+                            .borrow(js) { v ->
+                                @Unsafe {
+                                    nativeReturn(frame, v, false)
+                                }
+                            }
+                        return 1
+                    } catch (error: Throwable) {
+                        val message = if (error is Exception)
+                            error.message ?: "Scoop exception"
+                        else
+                            "Scoop failure"
+                        withText(message) { v ->
+                            @Unsafe {
+                                nativeReturn(frame, v, true)
+                            }
+                        }
+                        return -1
+                    }
+                }, 0, ForeignCallbackMode.Reusable
+            )
+            callbacks.add(callback)
+            withText(name) { key ->
+                @Unsafe {
+                    check(nativeRegister(r, key, callback.function, callback.context))
+                }
+            }
+        }
+    }
+
+    public fun newObject(): JsObject {
+        @Unsafe {
+            return decode(nativeObject(address(), -1)).asObject()
+        }
+    }
+    public fun newArray(length: Int = 0): JsArray {
+        if (length < 0) throw IllegalArgumentException()
+        @Unsafe {
+            return decode(nativeObject(address(), length)).asArray()
+        }
+    }
+
+    public fun bytes(data: Array<Byte>): JsObject {
+        val r = address()
+        @Unsafe {
+            return data
+                .withDataPointer<Byte, JsObject> { p, n ->
+                    @Unsafe {
+                        return@withDataPointer decode(nativeBytes(r, p, n)).asObject()
+                    }
+                }
+        }
+    }
+
+    public fun parseJson(source: String): JsValue {
+        val r = address()
+        return withText(source) { v ->
+            @Unsafe {
+                return@withText decode(nativeParse(r, v))
+            }
+        }
+    }
+    public fun stringify(value: JsValue): String = convert(value, true)
+    public fun toJsString(value: JsValue): String = convert(value, false)
+    private fun convert(value: JsValue, json: Boolean): String {
+        val r = address()
+        return value
+            .borrow(this) { v ->
+                @Unsafe {
+                    return@borrow decode(nativeStringify(r, v, json)).asString()
+                }
+            }
+    }
+
+    public fun defineModule(name: String, source: String): JsModule {
+        val r = address()
+        withText(name) { k ->
+            withText(source) { v ->
+                @Unsafe {
+                    check(nativeModule(r, k, v))
+                }
+            }
+        }
+        return JsModule(this, name)
+    }
+    public fun importModule(name: String): JsPromise {
+        val r = address()
+        return withText(name) { key ->
+            @Unsafe {
+                return@withText decode(nativeModule(r, key, Wire(0))).asPromise()
+            }
+        }
+    }
+
+    public fun deferred(): JsDeferred {
+        @Unsafe {
+            return JsDeferred(decode(nativeResolver(address())).reference(14))
+        }
+    }
+
+    public fun takeUnhandledRejection(): JsValue? {
+        @Unsafe {
+            val value = nativeUnhandled(address())
+            if (value.tag < 0) return None
+            return Some(decode(value))
+        }
+    }
+
+    /** Run microtasks and up to limit ready foreground tasks without blocking. */
+    public fun pump(limit: Int = 32): Int {
+        if (limit < 0) throw IllegalArgumentException()
+        @Unsafe {
+            return decode(nativePump(address(), limit)).asInt()
+        }
+    }
+    public fun collectGarbage() {
+        @Unsafe {
+            nativeCollect(address())
+        }
+    }
+    public val liveHandles: Long
+        get() {
+            @Unsafe {
+                return nativeLive(address())
+            }
+        }
+    public val inspector: JsInspector get() = JsInspector(this)
+}
+
+/** A registered source module. Evaluation returns a Promise for the namespace. */
+public class JsModule internal constructor(private val js: JsRuntime, public val name: String) {
+    public fun evaluate(): JsPromise = js.importModule(name)
+}

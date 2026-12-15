@@ -1,0 +1,39 @@
+schema = 1
+
+[cone]
+group = "scoop"
+name = "scoop.v8"
+version = "0.1.0"
+kind = "library"
+supported-targets = ["aarch64-apple-darwin"]
+
+[[sources]]
+path = "src"
+
+[[test.sources]]
+path = "tests"
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.platform" = "0.1.1"
+
+[test-dependencies]
+"scoop:scoop.std" = "0.1.0"
+"scoop:scoop.test" = "0.1.0"
+
+[native]
+cxx = true
+
+[[native.libraries]]
+name = "scoop_v8"
+kind = "static"
+files = { aarch64-apple-darwin = "native/aarch64-apple-darwin/libscoop_v8.a" }
+
+[[native.libraries]]
+name = "v8_monolith"
+kind = "static"
+files = { aarch64-apple-darwin = "native/aarch64-apple-darwin/libv8_monolith.a" }
+
+[[native.libraries]]
+name = "CoreFoundation"
+kind = "framework"

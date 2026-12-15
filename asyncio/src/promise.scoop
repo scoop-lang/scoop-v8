@@ -1,0 +1,70 @@
+package scoop.v8.asyncio
+
+import scoop.asyncio.currentEventLoop
+import scoop.time.Duration
+import scoop.v8.*
+
+/** Await on the owning single-threaded event loop. Cancellation stops this wait only. */
+public suspend fun JsPromise.await(): JsValue {
+    ensureActive()
+    if (state != JsPromiseState.Pending) return result()
+    val loop = currentEventLoop()
+    if (currentCoroutineExecutorOrNone()!! !== loop.executor)
+        throw IllegalStateException(Some("V8 requires the event loop executor"))
+    yieldCoroutine()
+    while (state == JsPromiseState.Pending) {
+        ensureActive()
+        val tasks = runtime.pump()
+        if (state == JsPromiseState.Pending) {
+            if (tasks > 0) yieldCoroutine() else loop.sleep(Duration.milliseconds(1L))
+        }
+    }
+    return result()
+}
+
+public suspend fun JsRuntime.evalAsync(source: String, file: String = "eval.js"): JsValue {
+    val value = eval(source, file)
+    if (!value.isPromise) return value
+    try {
+        return value.asPromise().await()
+    } finally {
+        value.close()
+    }
+}
+
+/** Bind a suspend operation to the owner's loop and the supplied parent job. */
+public fun JsRuntime.registerAsyncFunction(
+    name: String,
+    scope: CoroutineScope,
+    body: suspend (Array<JsValue>) -> JsValue
+) {
+    val loop = currentEventLoop()
+    val executor = loop.executor
+    if (currentCoroutineExecutorOrNone()!! !== executor)
+        throw IllegalStateException(Some("V8 requires the event loop executor"))
+    val js = this
+    registerFunction(name) { args ->
+        val pending = js.deferred()
+        try {
+            scope
+                .launch(executor) {
+                    try {
+                        val value = body(args)
+                        pending.resolve(value)
+                    } catch (error: Throwable) {
+                        val message = if (error is Exception)
+                            error.message ?: "host exception"
+                        else
+                            "host failure"
+                        pending.reject(JsValue.Text(message))
+                    } finally {
+                        pending.close()
+                    }
+                }
+            pending.promise.value
+        } catch (error: Throwable) {
+            pending.close()
+            throw error
+        }
+    }
+}

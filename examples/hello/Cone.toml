@@ -1,0 +1,13 @@
+schema = 1
+
+[cone]
+group = "example"
+name = "hello-v8"
+kind = "executable"
+version = "0.1.0"
+supported-targets = ["aarch64-apple-darwin"]
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.platform" = "0.1.1"
+"scoop:scoop.v8" = { path = "../.." }

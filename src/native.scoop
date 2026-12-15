@@ -1,0 +1,114 @@
+package scoop.v8
+
+// Layout and tag values are shared with native/engine.hpp.
+@CLayout
+internal struct Wire(
+    val tag: Int,
+    val length: Int = 0,
+    val bits: Long = 0L,
+    val pointer: Ptr<Unit>? = None
+)
+
+@Extern(name = "s8_open")
+internal fun nativeOpen(): Ptr<Unit>?
+
+@Extern(name = "s8_close")
+internal fun nativeClose(r: Ptr<Unit>): Boolean
+
+@Extern(name = "s8_live")
+internal fun nativeLive(r: Ptr<Unit>): Long
+
+@Extern(name = "s8_release")
+internal fun nativeRelease(h: Ptr<Unit>): Unit
+
+@Extern(name = "s8_error")
+internal fun nativeError(r: Ptr<Unit>, field: Int): Wire
+
+@Extern(name = "s8_script")
+internal fun nativeScript(r: Ptr<Unit>, source: Wire, file: Wire, compile: Boolean): Wire
+
+@Extern(name = "s8_run")
+internal fun nativeRun(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+
+@Extern(name = "s8_pump")
+internal fun nativePump(r: Ptr<Unit>, limit: Int): Wire
+
+@Extern(name = "s8_collect")
+internal fun nativeCollect(r: Ptr<Unit>): Unit
+
+@Extern(name = "s8_global")
+internal fun nativeGlobal(r: Ptr<Unit>): Wire
+
+@Extern(name = "s8_object")
+internal fun nativeObject(r: Ptr<Unit>, length: Int): Wire
+
+@Extern(name = "s8_get")
+internal fun nativeGet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire): Wire
+
+@Extern(name = "s8_set")
+internal fun nativeSet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire, value: Wire): Wire
+
+@Extern(name = "s8_parse")
+internal fun nativeParse(r: Ptr<Unit>, source: Wire): Wire
+
+@Extern(name = "s8_stringify")
+internal fun nativeStringify(r: Ptr<Unit>, value: Wire, json: Boolean): Wire
+
+@Extern(name = "s8_bytes")
+internal fun nativeBytes(r: Ptr<Unit>, input: Ptr<Byte>, size: Long): Wire
+
+@Extern(name = "s8_copy_bytes")
+internal fun nativeCopyBytes(r: Ptr<Unit>, h: Ptr<Unit>, output: Ptr<Byte>?, size: Long): Long
+
+@Extern(name = "s8_clone_text")
+internal fun nativeCloneText(value: Wire): Wire
+
+@Extern(name = "s8_free_text")
+internal fun nativeFreeText(value: Wire): Unit
+
+@Extern(name = "s8_call")
+internal fun nativeCall(
+    r: Ptr<Unit>,
+    h: Ptr<Unit>,
+    receiver: Wire,
+    args: Ptr<Wire>?,
+    count: Int
+): Wire
+
+@Extern(name = "s8_register")
+internal fun nativeRegister(
+    r: Ptr<Unit>,
+    name: Wire,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int) -> Int>,
+    context: Ptr<Unit>
+): Wire
+
+@Extern(name = "s8_arg")
+internal fun nativeArg(frame: Ptr<Unit>, index: Int): Wire
+
+@Extern(name = "s8_return")
+internal fun nativeReturn(frame: Ptr<Unit>, result: Wire, failed: Boolean): Unit
+
+@Extern(name = "s8_resolver")
+internal fun nativeResolver(r: Ptr<Unit>): Wire
+
+@Extern(name = "s8_promise")
+internal fun nativePromise(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+
+@Extern(name = "s8_settle")
+internal fun nativeSettle(r: Ptr<Unit>, h: Ptr<Unit>, value: Wire, reject: Boolean): Wire
+
+@Extern(name = "s8_state")
+internal fun nativeState(r: Ptr<Unit>, h: Ptr<Unit>): Int
+
+@Extern(name = "s8_result")
+internal fun nativeResult(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+
+@Extern(name = "s8_unhandled")
+internal fun nativeUnhandled(r: Ptr<Unit>): Wire
+
+@Extern(name = "s8_module")
+internal fun nativeModule(r: Ptr<Unit>, name: Wire, source: Wire): Wire
+
+@Extern(name = "s8_inspect")
+internal fun nativeInspect(r: Ptr<Unit>, json: Wire): Wire

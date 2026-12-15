@@ -1,0 +1,172 @@
+#pragma once
+
+#include <libplatform/libplatform.h>
+#include <v8.h>
+
+#include <atomic>
+#include <bit>
+#include <deque>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace s8 {
+using namespace v8;
+
+// Shared with src/native.scoop. Strings are borrowed until the next call.
+enum Tag : int32_t {
+  Error = -1,
+  UndefinedValue,
+  NullValue,
+  BooleanValue,
+  NumberValue,
+  Signed,
+  Unsigned,
+  Text,
+  ObjectValue,
+  FunctionValue,
+  ArrayValue,
+  PromiseValue,
+  Big,
+  SymbolValue,
+  ScriptValue,
+  ResolverValue,
+  Bytes
+};
+struct Wire {
+  int32_t tag;
+  int32_t length;
+  int64_t bits;
+  void *pointer;
+};
+static_assert(sizeof(Wire) == 24 && offsetof(Wire, pointer) == 16);
+
+struct Failure {
+  std::string message, file, stack;
+  int line = 0, column = 0;
+};
+struct Entry {
+  std::string source;
+  Global<Module> module;
+  Global<Promise> evaluation;
+};
+struct Rejection {
+  Global<Promise> promise;
+  Global<Value> reason;
+};
+
+struct Frame;
+using Callback = int32_t (*)(void *, Frame *, int32_t);
+struct Binding {
+  Callback callback;
+  void *context;
+};
+
+struct Handle;
+struct Mailbox {
+  std::atomic<Handle *> pending{nullptr};
+  static Handle *closed() { return reinterpret_cast<Handle *>(1); }
+};
+struct Inspector;
+struct Runtime {
+  std::unique_ptr<ArrayBuffer::Allocator> allocator;
+  Isolate *isolate;
+  Global<Context> context;
+  std::shared_ptr<Mailbox> mailbox = std::make_shared<Mailbox>();
+  Handle *head = nullptr;
+  int64_t live = 0;
+  int depth = 0;
+  std::deque<Binding> bindings;
+  std::unordered_map<std::string, Entry> modules;
+  std::deque<Rejection> rejections;
+  Inspector *inspector = nullptr;
+  std::string buffer;
+  Failure failure;
+
+  Local<Context> ctx() { return context.Get(isolate); }
+  void sweep(bool closing = false);
+  Wire own(Tag kind, Local<Data> data);
+  Wire encode(Local<Value> value);
+  Local<Value> decode(Wire value);
+  Wire fail(std::string message) {
+    failure = {std::move(message), {}, {}};
+    return {Error};
+  }
+};
+
+struct Handle {
+  std::shared_ptr<Mailbox> mailbox;
+  Global<Data> root;
+  Handle *previous, *next, *pending;
+  template <typename T = Value> Local<T> get(Isolate *isolate) {
+    return root.Get(isolate).As<T>();
+  }
+};
+
+struct Frame {
+  Runtime *runtime;
+  const FunctionCallbackInfo<Value> &args;
+};
+
+inline Runtime *current(Isolate *isolate) {
+  return static_cast<Runtime *>(isolate->GetData(0));
+}
+inline Local<String> str(Isolate *isolate, const char *text, int length = -1) {
+  return String::NewFromUtf8(isolate, text, NewStringType::kNormal, length)
+      .ToLocalChecked();
+}
+inline std::string utf8(Isolate *isolate, Local<Value> value) {
+  if (value.IsEmpty() || !value->IsString())
+    return {};
+  String::Utf8Value bytes(isolate, value);
+  return *bytes ? std::string(*bytes, bytes.length()) : std::string();
+}
+inline Wire text(std::string &s) {
+  return {Text, static_cast<int32_t>(s.size()), 0, s.data()};
+}
+inline Wire number(double x) {
+  return {NumberValue, 0, std::bit_cast<int64_t>(x)};
+}
+inline Local<Value> raise(Isolate *isolate, const char *message) {
+  isolate->ThrowException(Exception::Error(str(isolate, message)));
+  return {};
+}
+
+struct Scope {
+  Runtime &rt;
+  Isolate *isolate;
+  Isolate::Scope entered;
+  HandleScope handles;
+  Local<Context> context;
+  Context::Scope active;
+  TryCatch caught;
+
+  explicit Scope(Runtime &r)
+      : rt(r), isolate(r.isolate), entered(isolate), handles(isolate),
+        context(r.ctx()), active(context), caught(isolate) {
+    ++rt.depth;
+  }
+  ~Scope() {
+    if (!--rt.depth)
+      rt.sweep();
+  }
+  void checkpoint() {
+    if (rt.depth == 1)
+      isolate->PerformMicrotaskCheckpoint();
+  }
+  Wire error();
+  Wire result(MaybeLocal<Value> maybe) {
+    Local<Value> value;
+    if (!maybe.ToLocal(&value))
+      return error();
+    checkpoint();
+    return rt.encode(value);
+  }
+};
+
+Platform *platform();
+void installModules(Isolate *);
+void closeInspector(Runtime &);
+void observe(Runtime &, Local<Promise>);
+} // namespace s8

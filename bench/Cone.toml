@@ -1,0 +1,14 @@
+schema = 1
+
+[cone]
+group = "scoop.bench"
+name = "v8-bench"
+kind = "executable"
+version = "0.1.0"
+supported-targets = ["aarch64-apple-darwin"]
+
+[dependencies]
+"scoop:scoop.core" = "0.1.0"
+"scoop:scoop.std" = "0.1.0"
+"scoop:scoop.platform" = "0.1.1"
+"scoop:scoop.v8" = { path = ".." }
