@@ -45,10 +45,10 @@ fun main() {
 }
 ```
 
-* 一个 runtime 对应一个 Isolate 和一个 Context。在创建它的线程上调用和关闭；多个线程可分别创建实例。请用 `use` 或 `finally` 关闭 runtime，尤其是注册了宿主闭包的实例。闭包保活到 runtime 关闭，适合在初始化时注册。
+* 一个 runtime 对应一个 Isolate 和一个 Context。在创建它的线程上调用和关闭。多个线程可分别创建实例。请用 `use` 或 `finally` 关闭 runtime，尤其是注册了宿主闭包的实例。闭包保活到 runtime 关闭，适合在初始化时注册。若函数只接受两个参数，`js.registerBinaryFunction("add") { a, b -> JsValue.number(a.asInt() + b.asInt()) }` 可省掉参数数组。
 * 同一脚本多次执行用 `js.compile(source).use { script -> script.run() }`。固定函数可用 `js.get("mul").asFunction()` 复用。通过 `obj.callMethod` 或 `fn.apply` 指定接收者。JS 异常会抛出含文件、行列与栈的 `JsException`。回调抛出的异常可由 JS 捕获。
 * `JsValue` 提供显式的类型分支。精确整数读取用 `asInt()`，BigInt 用 `asLong()` 或 `asULong()`，更大的 BigInt 用 `js.toJsString` 取十进制文本。对象、数组、函数、Promise 是同一引用的不同视图，关闭引用会使所有别名失效。运行期间可主动释放临时句柄，或在 Scoop GC 后由下一个调用回收。runtime 关闭会清空所有 JS 根。
-* `js.newObject()`、`js.newArray()` 支持下标读写。对象支持 Symbol 键的 `getProperty` / `setProperty`。通过 `js.bytes(array)` 创建 Uint8Array，`view.copyBytes()` 复制视图范围。结构化文本可用 `parseJson` 和 `stringify`。
+* `js.newObject()`、`js.newArray()` 支持下标读写。对象支持 Symbol 键的 `getProperty` / `setProperty`。通过 `js.bytes(array)` 创建 Uint8Array，`view.copyBytes()` 复制视图范围。反复收发固定大小的数据可用 `view.writeBytes(input)` 和 `view.copyBytesTo(output)`，输入为 `Array<Byte>`，输出为 `MutableArray<Byte>`，长度须与视图的字节数相同。结构化文本可用 `parseJson` 和 `stringify`。
 
 ## 模块、事件循环与调试
 
@@ -72,6 +72,6 @@ fun main() {
 ```
 
 * 先用 `defineModule` 登记源文本，再通过返回的 `JsModule.evaluate()`、`js.importModule` 或 JS 的 `import()` 得到命名空间 Promise。根路径为 `/`，相对导入从调用文件解析，裸名称从根解析。仅支持已登记的 JS 源模块，不隐式访问文件系统或网络。
-* `js.deferred()` 提供 `promise`、`resolve`、`reject`。同步代码可读取 `state` 和 `result()`。调用结束时运行微任务；自建循环可调用 `js.pump()` 非阻塞地推进前台任务，并用 `js.takeUnhandledRejection()` 消费拒绝。异步代码在创建线程绑定的 `eventLoop().run` 中使用 `await()` 或 `evalAsync`。让整个作用域在 runtime 关闭前结束。取消等待不会替 JS 取消底层工作。
+* `js.deferred()` 提供 `promise`、`resolve`、`reject`。同步代码可读取 `state` 和 `result()`。调用结束时运行微任务。自建循环可调用 `js.pump()` 非阻塞地推进前台任务，并用 `js.takeUnhandledRejection()` 消费拒绝。异步代码在创建线程绑定的 `eventLoop().run` 中使用 `await()` 或 `evalAsync`。让整个作用域在 runtime 关闭前结束。活跃调用或等待者存在时关闭会抛出异常。取消等待会注销 Scoop 回调，底层 JS 工作可以继续。自带驱动的单线程宿主可用 `waitForSettlement()` 等待完成，自行在同一线程推进 `pump()`。
 * `js.inspector.use` 提供 `dispatch(json)` 与 `receive()`，支持进程内 DevTools Protocol 请求和通知。使用方式见 [功能测试](tests/features.scoop)。暂停事件自动恢复，不提供网络服务或交互式断点循环。
 * 这是受信任脚本宿主。没有 Node 的 `require`、内置网络和定时器，长时间运行的 JS 会占用当前线程。不要在应用进程内执行不可信脚本。

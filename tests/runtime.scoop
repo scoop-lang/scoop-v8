@@ -112,6 +112,9 @@ private class RuntimeTests {
                 }
                 js.registerFunction("echo") { args -> args[0] }
                 assertEquals("🦊", js.eval("echo('🦊')").asString())
+                assertEquals(0, js.eval("echo(0)").asInt())
+                js.registerFunction("last") { args -> args[args.size - 1L] }
+                assertEquals("ok", js.eval("last(1,2,3,4,5,6,7,8,9,'ok')").asString())
                 assertTrue(js.eval("let o={}; echo(o)===o").asBoolean())
                 js
                     .registerFunction("end") { _ ->

@@ -60,6 +60,21 @@ private class AsyncTests {
     }
 
     @Test
+    fun delayedForegroundTask() {
+        JsRuntime()
+            .use { js ->
+                eventLoop()
+                    .run {
+                        val timeout = js
+                            .evalAsync(
+                                "Atomics.waitAsync(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5).value"
+                            )
+                        assertEquals("timed-out", timeout.asString())
+                    }
+            }
+    }
+
+    @Test
     fun cancellation() {
         JsRuntime()
             .use { js ->
