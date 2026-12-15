@@ -97,6 +97,25 @@ extern "C" Wire s8_read_bytes(Runtime *r, Handle *h) {
 }
 extern "C" void s8_end_read(Runtime *r) { r->reading.reset(); }
 
+// Both endpoints are live for this call only. Validate the complete range
+// before copying, so a failed write never leaves a partially modified view.
+extern "C" bool s8_transfer(Runtime *r, Handle *h, void *bytes, int64_t size,
+                            bool write) {
+  Wire view = s8_read_bytes(r, h);
+  auto store = std::move(r->reading);
+  if (view.tag == Error || view.bits != size)
+    return false;
+  if (!size)
+    return true;
+  if (write) {
+    if (store->IsImmutable())
+      return false;
+    std::memcpy(view.pointer, bytes, size);
+  } else
+    std::memcpy(bytes, view.pointer, size);
+  return true;
+}
+
 // Strings in a variable length argument list need storage independent of
 // individual Scoop borrows. Single values use the borrow directly.
 extern "C" Wire s8_clone_text(Wire v) {

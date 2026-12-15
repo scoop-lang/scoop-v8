@@ -109,6 +109,20 @@ private fun bench(js: JsRuntime) {
         sum
     }
     record("batch_host", 4096 * 256) { n -> hostBatches.call(JsValue.number(n / 4096)).asInt() }
+    val reuse = js.bytes(data)
+    val dest = MutableArray<Byte>(data.size) { _ -> 0 }
+    record("reuse_bytes", 512) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            reuse.writeBytes(data)
+            reuse.copyBytesTo(dest)
+            sum += dest[(i % 65536).toLong()].toInt()
+            i += 1
+        }
+        sum
+    }
+    reuse.close()
     record("bytes", 512) { n ->
         var i = 0
         var sum = 0

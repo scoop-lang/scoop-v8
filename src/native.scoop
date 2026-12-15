@@ -123,3 +123,12 @@ internal fun nativeWatch(
 
 @Extern(name = "s8_unwatch")
 internal fun nativeUnwatch(r: Ptr<Unit>, id: Long): Unit
+
+@Extern(name = "s8_transfer")
+internal fun nativeTransfer(
+    r: Ptr<Unit>,
+    h: Ptr<Unit>,
+    bytes: Ptr<Byte>,
+    size: Long,
+    write: Boolean
+): Boolean

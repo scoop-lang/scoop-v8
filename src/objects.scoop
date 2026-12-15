@@ -51,6 +51,40 @@ public open class JsObject internal constructor(internal val ref: JsReference) :
         val r = js.address()
         return withText(name) { key -> invokeJs(js, r, key, value.scalar(js), args) }
     }
+    /** Replace the bytes of an equally sized, writable buffer or view. */
+    public fun writeBytes(input: Array<Byte>) {
+        val r = ref.runtime.address()
+        val h = ref.address()
+        @Unsafe {
+            input
+                .withDataPointer<Byte, Unit> { p, n ->
+                    @Unsafe {
+                        if (!nativeTransfer(r, h, p, n, true))
+                            throw IllegalArgumentException(
+                                Some("expected writable byte view of matching length")
+                            )
+                    }
+                }
+        }
+    }
+
+    /** Copy into an equally sized destination without allocating a new array. */
+    public fun copyBytesTo(output: MutableArray<Byte>) {
+        val r = ref.runtime.address()
+        val h = ref.address()
+        @Unsafe {
+            output
+                .withDataPointer<Byte, Unit> { p, n ->
+                    @Unsafe {
+                        if (!nativeTransfer(r, h, p, n, false))
+                            throw IllegalArgumentException(
+                                Some("expected byte view of matching length")
+                            )
+                    }
+                }
+        }
+    }
+
     /** Copy the view range of any TypedArray, DataView or ArrayBuffer. */
     public fun copyBytes(): Array<Byte> {
         val r = ref.runtime.address()

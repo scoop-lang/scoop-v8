@@ -34,6 +34,16 @@ private class FeatureTests {
                 js.eval("view[1]=0")
                 assertEquals(98, copy[0].toInt())
                 assertEquals(0, view.copyBytes()[0].toInt())
+                val reuse = MutableArray<Byte>(2L) { _ -> 0 }
+                view.writeBytes("hi".toByteArray())
+                view.copyBytesTo(reuse)
+                assertEquals(104, reuse[0].toInt())
+                assertEquals(105, reuse[1].toInt())
+                assertFailsWith<IllegalArgumentException> { view.writeBytes("abc".toByteArray()) }
+                assertFailsWith<IllegalArgumentException> {
+                    view.copyBytesTo(MutableArray<Byte>(1L) { _ -> 0 })
+                }
+                assertEquals("97,104,105,100", js.eval("view.join(',')").asString())
                 assertEquals(4L, js.eval("view.buffer").asObject().copyBytes().size)
                 assertEquals(0L, js.bytes("".toByteArray()).copyBytes().size)
                 assertFailsWith<IllegalArgumentException> { objectValue.copyBytes() }

@@ -21,6 +21,7 @@ EXPECTED = {
     "to_js": 12842320,
     "to_host": 12842320,
     "bytes": 3584,
+    "reuse_bytes": 3584,
     "batch_js": 134742016,
     "batch_host": 134742016,
     "cycles": 80,
@@ -71,7 +72,7 @@ def sample(command, legacy=False):
         result[key] = int(elapsed) / int(count)
     expected = EXPECTED.keys() | {"cold"}
     if legacy:
-        expected -= {"batch_js", "batch_host"}
+        expected -= {"batch_js", "batch_host", "reuse_bytes"}
     if result.keys() != expected:
         raise ValueError(result)
     return result

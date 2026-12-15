@@ -45,5 +45,12 @@ record('to_host', 100000, n => context.fromHost(n));
 const input = Uint8Array.from({length:4096}, (_, i) => i & 255);
 record('batch_js', 4096 * 256, n => repeat(Math.floor(n/4096), () => context.sumBytes(new Uint8Array(input))));
 record('batch_host', 4096 * 256, n => context.hostBatches(Math.floor(n/4096)));
+const reuse = new Uint8Array(data);
+const output = new Uint8Array(data.length);
+record('reuse_bytes', 512, n => repeat(n, i => {
+  reuse.set(data);
+  output.set(reuse);
+  return output[i % 65536];
+}));
 record('bytes', 512, n => repeat(n, i => new Uint8Array(new Uint8Array(data))[i % 65536]));
 record('cycles', 40, n => repeat(n, () => vm.runInNewContext('1+1')));
