@@ -33,6 +33,33 @@ private class AsyncTests {
             }
     }
     @Test
+    fun severalWaitersAndExternalSettlement() {
+        JsRuntime()
+            .use { js ->
+                eventLoop()
+                    .run {
+                        val promise = js
+                            .eval("new Promise(resolve => globalThis.done=resolve)")
+                            .asPromise()
+                        val a = async { promise.await().asInt() }
+                        val b = async { promise.await().asInt() }
+                        currentEventLoop().sleep(Duration.milliseconds(3L))
+                        js.eval("done(42)")
+                        assertEquals(42, a.await())
+                        assertEquals(42, b.await())
+                        promise.close()
+                        assertTrue(
+                            js
+                                .evalAsync(
+                                    "WebAssembly.compile(new Uint8Array([0,97,115,109,1,0,0,0])).then(m=>m instanceof WebAssembly.Module)"
+                                )
+                                .asBoolean()
+                        )
+                    }
+            }
+    }
+
+    @Test
     fun cancellation() {
         JsRuntime()
             .use { js ->

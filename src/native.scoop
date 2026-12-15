@@ -112,3 +112,14 @@ internal fun nativeModule(r: Ptr<Unit>, name: Wire, source: Wire): Wire
 
 @Extern(name = "s8_inspect")
 internal fun nativeInspect(r: Ptr<Unit>, json: Wire): Wire
+
+@Extern(name = "s8_watch")
+internal fun nativeWatch(
+    r: Ptr<Unit>,
+    h: Ptr<Unit>,
+    resume: FunPtr<(Ptr<Unit>) -> Int>,
+    context: Ptr<Unit>
+): Long
+
+@Extern(name = "s8_unwatch")
+internal fun nativeUnwatch(r: Ptr<Unit>, id: Long): Unit

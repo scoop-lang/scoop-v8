@@ -11,12 +11,29 @@ public suspend fun JsPromise.await(): JsValue {
     val loop = currentEventLoop()
     if (currentCoroutineExecutorOrNone()!! !== loop.executor)
         throw IllegalStateException(Some("V8 requires the event loop executor"))
-    yieldCoroutine()
-    while (state == JsPromiseState.Pending) {
-        ensureActive()
-        val tasks = runtime.pump()
-        if (state == JsPromiseState.Pending) {
-            if (tasks > 0) yieldCoroutine() else loop.sleep(Duration.milliseconds(1L))
+    val promise = this
+    // A managed settlement resumes immediately, even if the next foreground
+    // task poll is far away. Back off when V8 has no ready work.
+    coroutineScope<Unit> {
+        val driver = launch {
+            var delay = 1L
+            while (promise.state == JsPromiseState.Pending) {
+                val tasks = promise.runtime.pump()
+                if (promise.state == JsPromiseState.Pending) {
+                    if (tasks > 0) {
+                        delay = 1L
+                        yieldCoroutine()
+                    } else {
+                        loop.sleep(Duration.milliseconds(delay))
+                        if (delay < 16L) delay *= 2L
+                    }
+                }
+            }
+        }
+        try {
+            promise.waitForSettlement()
+        } finally {
+            driver.cancel()
         }
     }
     return result()

@@ -68,7 +68,8 @@ extern "C" Runtime *s8_open() {
 }
 
 extern "C" bool s8_close(Runtime *r) {
-  if (r->depth || (r->resident && Isolate::TryGetCurrent() != r->isolate))
+  if (r->depth || !r->waiters.empty() ||
+      (r->resident && Isolate::TryGetCurrent() != r->isolate))
     return false;
   auto *i = r->isolate;
   {

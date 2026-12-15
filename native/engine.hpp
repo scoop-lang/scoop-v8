@@ -57,6 +57,12 @@ struct Rejection {
   Global<Value> reason;
 };
 
+using Resume = int32_t (*)(void *);
+struct Waiter {
+  Resume resume;
+  void *context;
+};
+
 struct Frame;
 using Callback = int32_t (*)(void *, Frame *, int32_t, Wire *);
 struct Binding {
@@ -81,6 +87,8 @@ struct Runtime {
   bool resident = false;
   std::shared_ptr<BackingStore> reading;
   std::deque<Binding> bindings;
+  int64_t nextWaiter = 0;
+  std::unordered_map<int64_t, Waiter> waiters;
   std::unordered_map<std::string, Entry> modules;
   std::deque<Rejection> rejections;
   Inspector *inspector = nullptr;

@@ -38,7 +38,10 @@ public class JsRuntime public constructor() : Closeable {
         checkThread()
         val r = raw ?: return
         @Unsafe {
-            if (!nativeClose(r)) throw IllegalStateException(Some("cannot close active JsRuntime"))
+            if (!nativeClose(r))
+                throw IllegalStateException(
+                    Some("cannot close JsRuntime with active calls or waiters")
+                )
             raw = None
             for (callback in callbacks)
                 releaseForeignCallback(callback)

@@ -4,6 +4,37 @@ public enum JsPromiseState {
     Pending, Fulfilled, Rejected
 }
 
+// The registration is retained only for the duration of the suspension.
+// A late JS reaction after cancellation has no access to its former context.
+private class PromiseWait(private val runtime: JsRuntime) {
+    private var callback: ForeignCallback<(Ptr<Unit>) -> Int>? = None
+    private var id = 0L
+
+    fun attach(ref: JsReference, continuation: CancellableContinuation<Unit>) {
+        @Unsafe {
+            val resume = foreignCallback<(Ptr<Unit>) -> Int>(
+                {
+                    continuation.tryResume(Unit);
+                    1
+                }, 0, ForeignCallbackMode.Reusable
+            )
+            callback = Some(resume)
+            id = nativeWatch(runtime.address(), ref.address(), resume.function, resume.context)
+            if (id == 0L) throw runtime.failure()
+        }
+    }
+
+    fun remove() {
+        @Unsafe {
+            if (id != 0L) nativeUnwatch(runtime.address(), id)
+            when (callback) {
+                case Some(val cb) -> releaseForeignCallback(cb)
+                case None -> {}
+            }
+        }
+    }
+}
+
 public class JsPromise internal constructor(ref: JsReference) : JsObject(ref) {
     public val runtime: JsRuntime get() = ref.runtime
     public val state: JsPromiseState
@@ -16,6 +47,18 @@ public class JsPromise internal constructor(ref: JsReference) : JsObject(ref) {
                 }
             }
         }
+    /** Wait on an owner-thread executor. The host drives the V8 foreground queue. */
+    public suspend fun waitForSettlement() {
+        ensureActive()
+        if (state != JsPromiseState.Pending) return
+        val wait = PromiseWait(runtime)
+        try {
+            suspendCancellableCoroutine<Unit> { continuation -> wait.attach(ref, continuation) }
+        } finally {
+            wait.remove()
+        }
+    }
+
     /** Read a settled result. A rejection is observed and becomes a JsException. */
     public fun result(): JsValue {
         @Unsafe {
