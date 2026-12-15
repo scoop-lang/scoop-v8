@@ -19,3 +19,18 @@ function kernel(n) {
 }
 
 var box = { answer: 42 };
+
+function sumBytes(bytes) {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; ++i) sum += bytes[i] + 1;
+  return sum;
+}
+
+function hostBatches(n) {
+  const run = hostSum;
+  const bytes = new Uint8Array(4096);
+  for (let i = 0; i < bytes.length; ++i) bytes[i] = i & 255;
+  let sum = 0;
+  for (let i = 0; i < n; ++i) sum += run(bytes);
+  return sum;
+}

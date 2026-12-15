@@ -59,8 +59,34 @@ static napi_value loop(napi_env env, napi_callback_info info) {
   return result;
 }
 
+static napi_value host_sum(napi_env env, napi_callback_info info) {
+  napi_value view, result;
+  size_t argc = 1, length;
+  napi_typedarray_type type;
+  void *data;
+  CALL(napi_get_cb_info(env, info, &argc, &view, NULL, NULL));
+  if (!argc) {
+    napi_throw_error(env, NULL, "expected bytes");
+    return NULL;
+  }
+  CALL(napi_get_typedarray_info(env, view, &type, &length, &data, NULL, NULL));
+  if (type != napi_uint8_array) {
+    napi_throw_error(env, NULL, "expected Uint8Array");
+    return NULL;
+  }
+  const uint8_t *bytes = data;
+  uint32_t sum = 0;
+  for (size_t i = 0; i < length; ++i)
+    sum += bytes[i] + 1;
+  CALL(napi_create_uint32(env, sum, &result));
+  return result;
+}
+
 NAPI_MODULE_INIT() {
   napi_value f;
+  CALL(napi_create_function(env, "hostSum", NAPI_AUTO_LENGTH, host_sum, NULL,
+                            &f));
+  CALL(napi_set_named_property(env, exports, "hostSum", f));
   CALL(napi_create_function(env, "host", NAPI_AUTO_LENGTH, host, NULL, &f));
   CALL(napi_set_named_property(env, exports, "host", f));
   CALL(napi_create_function(env, "loop", NAPI_AUTO_LENGTH, loop, NULL, &f));

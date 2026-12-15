@@ -21,6 +21,8 @@ EXPECTED = {
     "to_js": 12842320,
     "to_host": 12842320,
     "bytes": 3584,
+    "batch_js": 134742016,
+    "batch_host": 134742016,
     "cycles": 80,
 }
 
@@ -55,7 +57,7 @@ def addon():
     )
 
 
-def sample(command):
+def sample(command, legacy=False):
     start = time.perf_counter_ns()
     answer = run(*command, "cold")
     cold = time.perf_counter_ns() - start
@@ -67,7 +69,10 @@ def sample(command):
         if key in result or int(checksum) != EXPECTED[key] or int(count) <= 0:
             raise ValueError(line)
         result[key] = int(elapsed) / int(count)
-    if result.keys() != EXPECTED.keys() | {"cold"}:
+    expected = EXPECTED.keys() | {"cold"}
+    if legacy:
+        expected -= {"batch_js", "batch_host"}
+    if result.keys() != expected:
         raise ValueError(result)
     return result
 
@@ -77,15 +82,26 @@ def main():
     parser.add_argument("--rounds", type=int, default=11)
     parser.add_argument("--binary", type=Path, default=BUILD / "bench")
     parser.add_argument("--out", type=Path, default=BUILD / "samples.json")
+    parser.add_argument(
+        "--baseline", type=Path, help="Optional build of commit 39aee6a"
+    )
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("rounds must be positive")
     addon()
     commands = {"scoop": [args.binary.resolve()], "node": ["node", "bench/node.cjs"]}
+    if args.baseline:
+        commands["before"] = [args.baseline.resolve()]
+    # Prime code signatures and filesystem caches outside the measurements.
+    for command in commands.values():
+        if run(*command, "cold") != "42":
+            raise RuntimeError(command)
     results = {name: [] for name in commands}
     for i in range(args.rounds):
-        for name in list(commands) if i % 2 == 0 else list(reversed(commands)):
-            results[name].append(sample(commands[name]))
+        names = list(commands)
+        offset = i % len(names)
+        for name in names[offset:] + names[:offset]:
+            results[name].append(sample(commands[name], name == "before"))
     record = {
         "ns_per_op": results,
         "node": run("node", "--version"),
@@ -95,12 +111,17 @@ def main():
         "os": run("sw_vers", "-productVersion"),
     }
     args.out.write_text(json.dumps(record, indent=2) + "\n")
-    print("ns/op            Scoop     p95         Node      p95   Scoop/Node")
+    print("ns/op            Scoop     p95         Node      p95   Scoop/Node    Before")
     for key in results["scoop"][0]:
-        s, n = (sorted(row[key] for row in runs) for runs in results.values())
+        s, n = (
+            sorted(row[key] for row in runs)
+            for runs in (results["scoop"], results["node"])
+        )
         k = math.ceil(args.rounds * 0.95) - 1
+        before = [row[key] for row in results.get("before", []) if key in row]
+        base = f"{median(before):10.2f}" if before else ""
         print(
-            f"{key:10} {median(s):10.2f} {s[k]:10.2f} {median(n):10.2f} {n[k]:10.2f} {median(s) / median(n):7.2f}"
+            f"{key:10} {median(s):10.2f} {s[k]:10.2f} {median(n):10.2f} {n[k]:10.2f} {median(s) / median(n):7.2f} {base}"
         )
 
 

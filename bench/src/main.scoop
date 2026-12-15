@@ -21,6 +21,19 @@ private fun record(name: String, n: Int, measure: (Int) -> Int) {
 
 private fun bench(js: JsRuntime) {
     js.registerFunction("host") { args -> JsValue.Number(args[0].asDouble() + args[1].asDouble()) }
+    js
+        .registerFunction("hostSum") { args ->
+            val view = args[0].asObject()
+            val bytes = view.copyBytes()
+            view.close()
+            var i = 0L
+            var sum = 0
+            while (i < bytes.size) {
+                sum += bytes[i].toUByte().toInt() + 1;
+                i += 1L
+            }
+            JsValue.number(sum)
+        }
     js.eval(workload)
     val add = js.get("add").asFunction()
     val kernel = js.get("kernel").asFunction()
@@ -81,6 +94,21 @@ private fun bench(js: JsRuntime) {
         sum
     }
     record("to_host", 100000) { n -> fromHost.call(JsValue.number(n)).asInt() }
+    val bytes = Array<Byte>(4096L) { i -> (i % 256L).toByte() }
+    val batch = js.get("sumBytes").asFunction()
+    val hostBatches = js.get("hostBatches").asFunction()
+    record("batch_js", 4096 * 256) { n ->
+        var i = 0
+        var sum = 0
+        while (i < n) {
+            val view = js.bytes(bytes)
+            sum += batch.call(view.value).asInt()
+            view.close()
+            i += 4096
+        }
+        sum
+    }
+    record("batch_host", 4096 * 256) { n -> hostBatches.call(JsValue.number(n / 4096)).asInt() }
     record("bytes", 512) { n ->
         var i = 0
         var sum = 0
