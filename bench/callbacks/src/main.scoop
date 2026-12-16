@@ -1,0 +1,140 @@
+package scoop.bench
+
+import scoop.compiler.includeStr
+import scoop.platform.time.MonotonicTimeSource
+import scoop.v8.*
+
+private const val workload: String = includeStr("../loops.js")
+
+// Same layout and callback ABI as the bridge. Neither control constructs JsValue.
+@CLayout
+private struct Slot(val tag: Int, val length: Int, val value: Double, val pointer: Ptr<Unit>?)
+
+@Extern(name = "probe_install")
+private fun install(
+    mode: Int,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>,
+    context: Ptr<Unit>
+): Boolean
+
+@Extern(name = "probe_loop")
+private fun loop(
+    n: Int,
+    native: Boolean,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>,
+    context: Ptr<Unit>
+): Int
+
+@NoGC
+private fun sum(count: Int, slots: Ptr<Slot>): Int {
+    @Unsafe {
+        val a = slots.load(1L)
+        val b = slots.load(2L)
+        if (count != 2 || a.tag != 3 || b.tag != 3) return 0
+        slots.store(Slot(3, 0, a.value + b.value, None))
+    }
+    return 1
+}
+
+@NoGC
+private fun direct(context: Ptr<Unit>, frame: Ptr<Unit>?, count: Int, slots: Ptr<Slot>): Int = sum(
+    count,
+    slots
+)
+
+private fun now(): Long {
+    val stamp = MonotonicTimeSource.now()
+    return stamp.seconds * 1000000000L + stamp.nanosecondAdjustment.toLong()
+}
+
+private fun record(name: String, profile: Boolean, run: (Int) -> Int) {
+    val n = 524288
+    run(n / 4)
+    var left = if (profile) 200 else 1
+    while (left > 0) {
+        val start = now()
+        val result = run(n)
+        val elapsed = now() - start
+        println(name + " " + elapsed.toString() + " " + n.toString() + " " + result.toString())
+        left -= 1
+    }
+}
+
+@Unsafe
+fun main(args: Array<String>) {
+    val name = args[1L]
+    val workloadName = if (args.size > 2L) args[2L] else "fromHost"
+    val profile = args.size > 3L && args[3L] == "profile"
+    val cb = foreignCallback<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>(
+        { _: Ptr<Unit>?, count: Int, slots: Ptr<Slot> -> sum(count, slots) }, 0,
+        ForeignCallbackMode.Reusable
+    )
+    try {
+        if (name == "loop_c" || name == "loop_static" || name == "loop_managed") {
+            val ptr: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int> = if (name ==
+                "loop_static"
+            )
+                ::direct
+            else
+                cb.function
+            record(name, profile) { n ->
+                @Unsafe {
+                    return@record loop(n, name == "loop_c", ptr, cb.context)
+                }
+            }
+            return
+        }
+        JsRuntime()
+            .use { js ->
+                when (name) {
+                    case "text" ->
+                        js
+                            .registerBinaryFunction("host") { a, b ->
+                                JsValue
+                                    .number(
+                                        (a.asString().byteLength + b.asString().byteLength).toInt()
+                                    )
+                            }
+                    case "big" ->
+                        js
+                            .registerBinaryFunction("host") { a, b ->
+                                JsValue.number((a.asLong() + b.asLong()).toInt())
+                            }
+                    case "array" ->
+                        js
+                            .registerFunction("host") { args ->
+                                JsValue.Number(args[0].asDouble() + args[1].asDouble())
+                            }
+                    case "pair" ->
+                        js
+                            .registerBinaryFunction("host") { a, b ->
+                                JsValue.Number(a.asDouble() + b.asDouble())
+                            }
+
+                    else -> {
+                        val mode = when (name) {
+                            case "v8" -> 0
+                            case "wire" -> 1
+                            case "managed" -> 2
+                            else -> throw IllegalArgumentException()
+                        }
+                        js
+                            .registerFunction("setup") { _ ->
+                                @Unsafe {
+                                    return@registerFunction JsValue
+                                        .Bool(install(mode, cb.function, cb.context))
+                                }
+                            }
+                        if (!js.eval("setup()").asBoolean()) throw IllegalStateException()
+                    }
+                }
+                js.eval(workload)
+                js
+                    .get(workloadName)
+                    .asFunction()
+                    .use { fn -> record(name, profile) { n -> fn.call(JsValue.number(n)).asInt() } }
+            }
+    } finally {
+        releaseForeignCallback(cb)
+    }
+}

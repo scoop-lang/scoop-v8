@@ -1,0 +1,12 @@
+'use strict';
+const vm = require('node:vm');
+const fs = require('node:fs');
+const context = vm.createContext({ host: require('../../.build/addon.node').host });
+vm.runInContext(fs.readFileSync(__dirname + '/loops.js', 'utf8'), context);
+const run = context[process.argv[2] || "fromHost"];
+const n = 524288;
+run(n / 4);
+const start = process.hrtime.bigint();
+const result = run(n);
+const elapsed = process.hrtime.bigint() - start;
+console.log("node", Number(elapsed), n, result);

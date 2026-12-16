@@ -72,7 +72,7 @@ def sample(command, legacy=False):
             raise ValueError(line)
         result[key] = int(elapsed) / int(count)
     expected = EXPECTED.keys() | {"cold"}
-    if legacy:
+    if legacy and "pair_host" not in result:
         expected -= {"batch_js", "batch_host", "reuse_bytes", "pair_host"}
     if result.keys() != expected:
         raise ValueError(result)
@@ -85,7 +85,7 @@ def main():
     parser.add_argument("--binary", type=Path, default=BUILD / "bench")
     parser.add_argument("--out", type=Path, default=BUILD / "samples.json")
     parser.add_argument(
-        "--baseline", type=Path, help="Optional build of commit 39aee6a"
+        "--baseline", type=Path, help="Earlier bench build (including 39aee6a)"
     )
     args = parser.parse_args()
     if args.rounds < 1:
