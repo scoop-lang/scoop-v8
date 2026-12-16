@@ -83,6 +83,13 @@ internal fun nativeRegister(
     context: Ptr<Unit>
 ): Wire
 
+@Extern(name = "s8_register_number")
+internal fun nativeRegisterNumber(
+    r: Ptr<Unit>,
+    name: Wire,
+    callback: FunPtr<(Double, Double) -> Double>
+): Wire
+
 @Extern(name = "s8_arg")
 internal fun nativeArg(frame: Ptr<Unit>, index: Int): Wire
 

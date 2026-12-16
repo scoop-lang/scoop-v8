@@ -4,6 +4,12 @@ import scoop.test.*
 import scoop.text.contains
 import scoop.platform.concurrent.*
 
+@NoGC
+private fun addNumbers(a: Double, b: Double): Double = a + b
+
+@NoGC
+private fun subtractNumbers(a: Double, b: Double): Double = a - b
+
 private fun churn(js: JsRuntime) {
     var n = 0
     while (n < 500) {
@@ -137,6 +143,57 @@ private class RuntimeTests {
             }
     }
     @Test
+    fun staticNumberCallbacks() {
+        JsRuntime()
+            .use { js ->
+                @Unsafe {
+                    js.registerStaticNumberFunction("op", ::addNumbers)
+                }
+                assertEquals(0.75, js.eval("op(0.5,0.25)").asDouble())
+                js.eval("const original = op; function hot(a, b) { return original(a, b) }")
+                assertEquals(
+                    200000,
+                    js
+                        .eval("let total=0; for(let i=0; i<100000; i++) total+=hot(1.5,0.5); total")
+                        .asInt()
+                )
+                assertTrue(
+                    js
+                        .eval("Object.is(hot(-0,-0),-0) && Number.isNaN(hot(Infinity,-Infinity))")
+                        .asBoolean()
+                )
+                assertTrue(
+                    js
+                        .eval("hot(5e-324, 0) === 5e-324 && hot(Infinity, 1) === Infinity")
+                        .asBoolean()
+                )
+                assertFailsWith<JsException> { js.eval("hot('1',2)") }
+                assertFailsWith<JsException> { js.eval("hot(1,2n)") }
+                assertFailsWith<JsException> { js.eval("op(1)") }
+                assertFailsWith<JsException> { js.eval("op(1, 2, 3)") }
+                assertFailsWith<JsException> { js.eval("new op(1,2)") }
+                assertFailsWith<JsException> {
+                    @Unsafe {
+                        js.registerStaticNumberFunction("undefined", ::addNumbers)
+                    }
+                }
+                @Unsafe {
+                    js.registerStaticNumberFunction("op", ::subtractNumbers)
+                }
+                js.collectGarbage()
+                gcCollect()
+                assertEquals(42, js.eval("hot(41,1)").asInt())
+                assertEquals(40, js.eval("op(41,1)").asInt())
+                js.registerFunction("nested") { _ -> js.eval("op(44,2)") }
+                assertEquals(42, js.eval("nested()").asInt())
+                js
+                    .eval("let later; Promise.resolve().then(() => { later = original(40, 2) })")
+                    .close()
+                assertEquals(42, js.eval("later").asInt())
+            }
+    }
+
+    @Test
     fun callbackArguments() {
         JsRuntime()
             .use { js ->
@@ -257,6 +314,11 @@ private class RuntimeTests {
                 val a = Thread
                     .start(ThreadAttributes(name = "v8-a", stackSize = 8388608L)) {
                         assertFailsWith<IllegalStateException> { js.eval("0") }
+                        assertFailsWith<IllegalStateException> {
+                            @Unsafe {
+                                js.registerStaticNumberFunction("op", ::addNumbers)
+                            }
+                        }
                         assertFailsWith<IllegalStateException> { js.close() }
                         checkWorker()
                     }

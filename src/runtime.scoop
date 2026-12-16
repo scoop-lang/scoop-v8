@@ -140,13 +140,24 @@ public class JsRuntime public constructor() : Closeable {
         }
     }
 
+    // Decode numeric pairs directly at both call sites. Keeping them here
+    // avoids materializing an intermediate pair across a managed call.
     public fun registerFunction(name: String, body: (Array<JsValue>) -> JsValue) {
         bind(name) { frame, count, slots ->
-            val args: Array<JsValue> = if (count == 2)
-                [argument(frame, slots, 0L), argument(frame, slots, 1L)]
-            else
-                Array<JsValue>(count.toLong()) { index -> argument(frame, slots, index) }
-            body(args)
+            if (count == 2) {
+                @Unsafe {
+                    val a = slots.load(1L)
+                    val b = slots.load(2L)
+                    if (a.tag == 3 && b.tag == 3)
+                        return@bind body(
+                            [
+                                JsValue.Number(Double.fromBits(a.bits)),
+                                JsValue.Number(Double.fromBits(b.bits))
+                            ]
+                        )
+                }
+            }
+            body(Array<JsValue>(count.toLong()) { index -> argument(frame, slots, index) })
         }
     }
 
@@ -154,7 +165,33 @@ public class JsRuntime public constructor() : Closeable {
     public fun registerBinaryFunction(name: String, body: (JsValue, JsValue) -> JsValue) {
         bind(name) { frame, count, slots ->
             if (count != 2) throw IllegalArgumentException(Some("expected two arguments"))
+            @Unsafe {
+                val a = slots.load(1L)
+                val b = slots.load(2L)
+                if (a.tag == 3 && b.tag == 3)
+                    return@bind body(
+                        JsValue.Number(Double.fromBits(a.bits)),
+                        JsValue.Number(Double.fromBits(b.bits))
+                    )
+            }
             body(argument(frame, slots, 0L), argument(frame, slots, 1L))
+        }
+    }
+
+    /**
+     * Register a top-level @NoGC function by address. The target must stay
+     * valid until close and must never throw, allocate or reenter V8.
+     */
+    @Unsafe
+    public fun registerStaticNumberFunction(
+        name: String,
+        callback: FunPtr<(Double, Double) -> Double>
+    ) {
+        val r = address()
+        withText(name) { key ->
+            @Unsafe {
+                check(nativeRegisterNumber(r, key, callback))
+            }
         }
     }
 

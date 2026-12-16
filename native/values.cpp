@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstring>
+#include <v8-fast-api-calls.h>
 
 namespace s8 {
 // Cache one short, internalized property key. No pointers to borrowed Scoop
@@ -190,12 +191,20 @@ static void dispatch(Binding *binding, Frame &frame, Wire *slots) {
   dispatch(binding, frame, slots);
 }
 
+static Binding *getBinding(Local<Value> data) {
+  return static_cast<Binding *>(
+      data.As<External>()->Value(kExternalPointerTypeTagDefault));
+}
+
+static bool numberPair(const FunctionCallbackInfo<Value> &info) {
+  return info.Length() == 2 && info[0]->IsNumber() && info[1]->IsNumber();
+}
+
 static void invoke(const FunctionCallbackInfo<Value> &info) {
-  auto *binding = static_cast<Binding *>(
-      info.Data().As<External>()->Value(kExternalPointerTypeTagDefault));
+  auto *binding = getBinding(info.Data());
   Frame frame{current(info.GetIsolate()), info};
   // Keep the common binary numeric case free of loops and text buffers.
-  if (info.Length() == 2 && info[0]->IsNumber() && info[1]->IsNumber()) {
+  if (numberPair(info)) {
     Wire slots[3];
     slots[1] = number(info[0].As<Number>()->Value());
     slots[2] = number(info[1].As<Number>()->Value());
@@ -205,15 +214,41 @@ static void invoke(const FunctionCallbackInfo<Value> &info) {
   }
 }
 
-extern "C" Wire s8_register(Runtime *r, Wire name, Callback callback,
-                            void *context) {
-  Scope s(*r);
-  Binding &binding = r->bindings.emplace_back(Binding{callback, context});
+// Only a static NoGC target is eligible. V8 checks the arity and the two
+// Number inputs before a fast call. The normal entry handles all other calls.
+static double fastNumber(Local<Object>, double a, double b,
+                         FastApiCallbackOptions &options) {
+  return getBinding(options.data)->numeric(a, b);
+}
+
+static void invokeNumber(const FunctionCallbackInfo<Value> &info) {
+  if (!numberPair(info)) {
+    raise(info.GetIsolate(), "expected two numbers");
+    return;
+  }
+  auto fn = getBinding(info.Data())->numeric;
+  info.GetReturnValue().Set(
+      fn(info[0].As<Number>()->Value(), info[1].As<Number>()->Value()));
+}
+
+static MaybeLocal<Function> createHostFunction(Scope &s, Binding &binding) {
   auto data =
       External::New(s.isolate, &binding, kExternalPointerTypeTagDefault);
+  if (!binding.numeric)
+    return Function::New(s.context, invoke, data, 0,
+                         ConstructorBehavior::kThrow);
+  static const auto fast = CFunction::Make(fastNumber);
+  return FunctionTemplate::New(s.isolate, invokeNumber, data, {}, 2,
+                               ConstructorBehavior::kThrow,
+                               SideEffectType::kHasSideEffect, &fast)
+      ->GetFunction(s.context);
+}
+
+static Wire registerHost(Runtime *r, Wire name, Binding target) {
+  Scope s(*r);
+  auto &binding = r->bindings.emplace_back(target);
   Local<Function> function;
-  if (!Function::New(s.context, invoke, data, 0, ConstructorBehavior::kThrow)
-           .ToLocal(&function)) {
+  if (!createHostFunction(s, binding).ToLocal(&function)) {
     r->bindings.pop_back();
     return s.error();
   }
@@ -227,6 +262,15 @@ extern "C" Wire s8_register(Runtime *r, Wire name, Callback callback,
     return r->fail("cannot define host function");
   }
   return {UndefinedValue};
+}
+
+extern "C" Wire s8_register(Runtime *r, Wire name, Callback callback,
+                            void *context) {
+  return registerHost(r, name, {callback, context, nullptr});
+}
+
+extern "C" Wire s8_register_number(Runtime *r, Wire name, NumberCallback fn) {
+  return registerHost(r, name, {nullptr, nullptr, fn});
 }
 
 extern "C" Wire s8_arg(Frame *f, int32_t index) {

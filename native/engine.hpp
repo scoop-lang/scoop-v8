@@ -65,9 +65,11 @@ struct Waiter {
 
 struct Frame;
 using Callback = int32_t (*)(void *, Frame *, int32_t, Wire *);
+using NumberCallback = double (*)(double, double);
 struct Binding {
   Callback callback;
   void *context;
+  NumberCallback numeric;
 };
 
 struct Handle;
