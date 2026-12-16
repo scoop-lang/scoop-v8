@@ -1,5 +1,11 @@
 #include "engine.hpp"
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 
 namespace s8 {
 
@@ -33,14 +39,33 @@ void observe(Runtime &r, Local<Promise> promise) {
   }
 }
 
-extern "C" Runtime *s8_open() {
+static uintptr_t stackBottom() {
+#if defined(_WIN32)
+  ULONG_PTR low, high;
+  GetCurrentThreadStackLimits(&low, &high);
+  return low < high ? low : 0;
+#elif defined(__APPLE__)
   auto thread = pthread_self();
   uintptr_t top = reinterpret_cast<uintptr_t>(pthread_get_stackaddr_np(thread));
-  size_t stack = pthread_get_stacksize_np(thread);
-  constexpr size_t reserve = 128 * 1024;
-  uintptr_t limit = top - stack + reserve;
-  if (stack <= reserve ||
-      reinterpret_cast<uintptr_t>(&stack) < limit + 64 * 1024)
+  size_t size = pthread_get_stacksize_np(thread);
+  return size < top ? top - size : 0;
+#else
+  pthread_attr_t attributes;
+  if (pthread_getattr_np(pthread_self(), &attributes) != 0)
+    return 0;
+  void *base;
+  size_t size;
+  int result = pthread_attr_getstack(&attributes, &base, &size);
+  pthread_attr_destroy(&attributes);
+  return result == 0 ? reinterpret_cast<uintptr_t>(base) : 0;
+#endif
+}
+
+extern "C" Runtime *s8_open() {
+  // Leave room for native callbacks and for unwinding a JS stack overflow.
+  uintptr_t bottom = stackBottom();
+  uintptr_t limit = bottom + 128 * 1024;
+  if (!bottom || reinterpret_cast<uintptr_t>(&bottom) < limit + 64 * 1024)
     return nullptr;
   platform();
   auto *r = new Runtime();
@@ -58,7 +83,7 @@ extern "C" Runtime *s8_open() {
     i->Enter();
   Activation entered(i);
   // Snapshot deserialization initializes the thread stack guard again using
-  // V8's default. Apply the actual pthread limit after the first entry.
+  // V8's default. Apply the actual thread limit after the first entry.
   i->SetStackLimit(limit);
   HandleScope handles(i);
   r->context.Reset(i, Context::New(i));

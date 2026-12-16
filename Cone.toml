@@ -5,7 +5,11 @@ group = "scoop"
 name = "scoop.v8"
 version = "0.1.0"
 kind = "library"
-supported-targets = ["aarch64-apple-darwin"]
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc-ucrt",
+]
 
 [[sources]]
 path = "src"
@@ -27,13 +31,43 @@ cxx = true
 [[native.libraries]]
 name = "scoop_v8"
 kind = "static"
-files = { aarch64-apple-darwin = "native/aarch64-apple-darwin/libscoop_v8.a" }
+[native.libraries.files]
+aarch64-apple-darwin = "native/aarch64-apple-darwin/libscoop_v8.a"
+x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libscoop_v8.a"
+x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/scoop_v8.lib"
 
 [[native.libraries]]
 name = "v8_monolith"
 kind = "static"
-files = { aarch64-apple-darwin = "native/aarch64-apple-darwin/libv8_monolith.a" }
+[native.libraries.files]
+aarch64-apple-darwin = "native/aarch64-apple-darwin/libv8_monolith.a"
+x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libv8_monolith.a"
+x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/v8_monolith.lib"
 
 [[native.libraries]]
 name = "CoreFoundation"
 kind = "framework"
+when = { os = "darwin" }
+
+[[native.libraries]]
+name = "atomic"
+when = { os = "linux" }
+
+[[native.libraries]]
+name = "dbghelp"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "winmm"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "ws2_32"
+when = { os = "windows" }
+
+[[native.libraries]]
+name = "advapi32"
+when = { os = "windows" }
+
+[publish]
+include = ["src", "tests", "native", "README.md", "docs"]

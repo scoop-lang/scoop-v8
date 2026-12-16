@@ -1,47 +1,133 @@
-# Scoop 嵌入 V8 的方案
+# 运行环境与 API
 
-首个交付目标为 macOS ARM64 上可独立运行的 Scoop 应用。宿主负责文件、网络、计时、协程和调试传输。JavaScript 侧只获得 ECMAScript、V8 默认内建能力与宿主主动注册的函数和模块。应用无需启动 Node.js，也无需修改 Scoop 编译器、GC 或调度器。
+[返回项目首页](../README.md) · [构建与发布](build.md) · [回调性能](callback-performance.md)
 
-## 构建与边界
+## 创建和关闭运行环境
 
-```text
-Scoop 应用 ── scoop.v8.asyncio（可选）
-    │             │
-    └─────── scoop.v8
-                  │ @Extern / @CLayout / ForeignCallback
-             C ABI 桥接层
-                  │ V8 C++ API
-             v8_monolith
+`JsRuntime` 包含一个 V8 Isolate、一个 Context 和独立的模块表。同一实例内的脚本共享全局对象。需要隔离全局状态时创建不同的实例，需要保留脚本状态时复用同一个实例。
+
+在创建线程上调用和关闭 `JsRuntime`。多个线程可以各自创建实例并行执行。跨线程访问会抛出 `IllegalStateException`。
+
+使用 `use` 或 `try/finally` 管理生命周期。调用尚未返回或仍有协程等待 Promise 时，`close()` 会抛出 `IllegalStateException`。关闭运行环境前，请先结束关联的协程和回调。
+
+V8 按当前线程的实际栈边界限制 JavaScript 递归深度。深递归会触发可捕获的 `RangeError`。宿主可以通过 `ThreadAttributes(stackSize = 8388608L)` 为工作线程预留 8 MiB 栈空间，详见[工作线程示例](https://github.com/scoop-lang/scoop-v8/blob/main/examples/hello/src/main.scoop)。
+
+## 执行脚本和调用函数
+
+| 操作 | 方法 |
+| --- | --- |
+| 执行源码并取得最后一个表达式的值 | `js.eval(source, file)` |
+| 重复执行同一段源码 | `js.compile(source, file)` 返回 `JsScript`，每次调用 `run()` |
+| 读写全局属性 | `js.get(name)` 和 `js.set(name, value)` |
+| 按全局名称调用 | `js.call(name, args...)` |
+| 复用同一个函数 | `js.get(name).asFunction()` 返回 `JsFunction`，每次调用 `call(...)` |
+| 指定 JavaScript 的 `this` | `obj.callMethod(name, args...)` 或 `fn.apply(receiver, args)` |
+
+下面的两次执行共享同一个全局变量，依次输出 `41` 和 `42`。
+
+```scoop
+package example
+
+import scoop.v8.*
+
+fun main() {
+    JsRuntime().use { js ->
+        js.eval("var count = 40")
+        js.compile("++count", "counter.js").use { script ->
+            println(script.run().asInt())
+            println(script.run().asInt())
+        }
+    }
+}
 ```
 
-固定 V8 14.6.202.34 与 DEPS 中的依赖提交。使用 Xcode、GN 和 Ninja 生成 release 静态库，内含启动快照、ICU 数据、Inspector 和 WebAssembly。使用系统 libc++，与本机 Node 的布局一致，关闭指针压缩和 V8 Sandbox。关闭需要 Rust 工具链的 Temporal。适用于受信任脚本，禁止把同进程执行当作不可信代码隔离。应用启用 Hardened Runtime 时需根据签名配置处理 JIT entitlement。
+编译或执行 JavaScript 失败时抛出 `JsException`。通过 `message`、`file`、`line`、`column` 和 `stack` 定位错误。为 `eval` 和 `compile` 指定有意义的文件名，便于关联脚本和异常栈。捕获异常后可以继续使用当前实例。
 
-C++ 仅操作 V8 和平台资源，通过 C ABI 传递固定宽度的值、指针和 UTF-8 字节数。桥接层与 V8 一起预编译，按 triple 绑定静态库，普通 Cone 消费方无需知道 C++ 编译宏。升级引擎时重新构建二者，复核 ABI 与性能。源码和二进制分发应带上 V8 和依赖的许可证。
+## 值转换和引用
 
-## 所有权与执行
+| JavaScript 值 | Scoop 表示和读取方式 |
+| --- | --- |
+| `undefined`、`null` | `JsValue.Undefined` 和 `JsValue.Null` 是两个不同的值 |
+| Boolean | `asBoolean()` |
+| Number | `asDouble()` 保留 NaN 和负零。`asInt()` 只接受能精确表示为 `Int` 的整数 |
+| BigInt | `asLong()` 或 `asULong()`。超出 64 位范围时使用 `js.toJsString(value)` 获取十进制文本 |
+| String | `asString()`，支持内嵌 NUL，孤立代理项在转为 UTF-8 时替换为 U+FFFD |
+| Object、Array、Function、Promise | 分别通过 `asObject()`、`asArray()`、`asFunction()` 和 `asPromise()` 访问 |
 
-* 进程共享一次初始化的 V8 Platform。每个 JsRuntime 独占一个 Isolate、一个 Context 和自己的模块表。独立实例可并行。同一实例的所有操作和 close 只在创建线程执行，禁止从回调内部关闭。延迟任务由宿主在该线程推进。线程上首个独占实例保持进入状态，额外实例按调用进入与退出。实例交错使用时会恢复之前的 Isolate。
-* 按 pthread 的真实栈边界设置栈限制，为 C++、异常和回调预留空间。工作线程可用 scoop.platform 的 ThreadAttributes 显式设置栈大小。递归越界应成为可捕获的 JS RangeError。
-* 用 use 或 try/finally 确定性关闭 runtime。V8 临时对象只存在于 HandleScope。跨调用的引用由 Global 保活，单个句柄可以显式释放。Scoop 的 release 钩子只提交句柄回收请求，GC 线程不操作 V8。所有者在调用边界清理，关闭时重置所有剩余 Global，并允许 Scoop 包装对象更晚回收。
-* 标量复制传递，区分 undefined、null、Boolean、Number（保留 NaN 和负零）、BigInt 与字符串。不能无损转成 64 位的 BigInt 保留 V8 引用。字符串带长度，可含 NUL，孤立代理项输出为 U+FFFD。字节用 Uint8Array 等视图按实际范围复制，指针不跨借用期。引用禁止跨 runtime 混用。
-* JS 调用宿主时，前八个参数中的原始值随回调一次传入，文本缓冲区归当前调用帧所有。对象、超宽 BigInt 和超出八项的参数按需读取，避免为未读取的值创建持久句柄。通用回调可保留整个参数数组，固定二元回调严格检查参数个数。
-* 通过可复用 ForeignCallback 保活闭包。JS 回调允许同步重入；捕获 Scoop 异常并显式转为 JS Error。TryCatch 将 JS 异常的消息、文件、行列和栈传回 Scoop，业务失败后运行环境可继续使用。关闭时先解除 V8 一侧的可达性，再释放回调注册。
+类型不匹配时，读取方法会抛出 `IllegalArgumentException`。显式的 JavaScript 字符串转换使用 `js.toJsString(value)`。JSON 编解码使用 `js.parseJson(source)` 和 `js.stringify(value)`。
 
-纯数值二元函数另有显式入口 `registerStaticNumberFunction`。参数是顶层 `@NoGC` 函数的 C ABI 地址，必须在整个 runtime 生命周期有效。函数不捕获、不分配、不抛异常、不调用 JS。只有创建线程在 Scoop 同步进入 V8 期间才能调用这个静态入口。JS 端严格要求两个 Number。普通入口负责校验和抛错，V8 优化调用点可以通过 Fast API 使用相同的静态地址。两条路径均使用编译器生成的浮点环境适配。
+对象引用属于创建它的运行环境，不能传给其他实例。对同一 `JsValue` 取出的不同视图共享句柄。关闭其中一个视图后，其余视图也随之失效。在长循环中及时关闭临时引用可以减少 V8 中保留的对象。
 
-## 模块、异步和调试
+`js.newObject()` 和 `js.newArray()` 创建对象和数组。普通属性可用下标读写。使用 Symbol 作为键时，调用 `getProperty` 和 `setProperty`。
 
-以宿主登记的模块名作为虚拟路径。静态 import 和动态 import() 共用相对路径解析、模块缓存和求值状态，支持循环引用、import.meta.url 与顶层 await。宿主可在执行前用自己的加载策略提供源文本，解析器本身不读取磁盘或网络。
+## 二进制数据
 
-最外层执行结束后推进微任务。宿主可显式泵送 V8 前台任务，读取未处理的拒绝，并创建可由 Scoop 兑现或拒绝的 Promise。独立的 asyncio Cone 在单线程事件循环上把等待转换为挂起，并让 suspend 函数返回 JS Promise。等待须让出执行权，取消等待不应销毁仍由 JS 使用的对象。关闭前由宿主结束关联协程。实际实现用 V8 的 Promise reaction 按登记编号唤醒等待者，取消后解绑。等待期间前台队列空闲时轮询间隔从 1 ms 退避到 16 ms。JS 或 Scoop 主动兑现会直接唤醒对应协程。
+`js.bytes(input)` 将 `Array<Byte>` 复制为 JavaScript 的 `Uint8Array`。`copyBytes()` 返回独立副本。读取子视图时只复制视图覆盖的字节。
 
-Inspector 使用进程内会话，接收协议 JSON，输出响应和通知。由宿主选择传输方式，不监听端口。没有交互式调试器时避免在断点无限等待。
+反复传输相同大小的数据时，可以重用两端的缓冲区。用 `writeBytes(input)` 写入已有视图，用 `copyBytesTo(output)` 将内容复制到 `MutableArray<Byte>`。两种操作都要求缓冲区长度与视图的字节数一致。
 
-## 验收与性能
+## JavaScript 调用 Scoop
 
-1. 用真实 Scoop release 可执行文件求值 42，确认静态链接与无需外置数据。
-2. 覆盖转换、异常恢复、双向调用及嵌套、对象和二进制、GC、线程归属与栈限制。
-3. 覆盖模块缓存与错误、Promise 与协程双向完成、Inspector 执行。
-4. 记录归档、程序体积、构建时间与峰值内存，测量冷启动、热调用、纯 JS、两方向边界、数据传递与重复创建销毁。与同机 Node.js 用同一工作负载、校验和、预热和多轮采样对照。保留优化前基线，针对实测热点重测。
+`registerFunction` 接收完整的参数数组。`registerBinaryFunction` 接收两个独立参数，省去参数数组的分配。两种回调都可以捕获状态、同步调用 JavaScript 和抛出异常。回调抛出的异常会转换为 JavaScript 可捕获的 `Error`。
 
-参考 [V8 嵌入指南](https://v8.dev/docs/embed)、[GN 构建指南](https://v8.dev/docs/build-gn)、[Inspector 集成](https://v8.dev/docs/inspector) 与 [V8 对不可信代码的建议](https://v8.dev/docs/untrusted-code-mitigations)。
+已注册的闭包由 `JsRuntime` 保持引用直到关闭。同名注册会替换全局属性，JavaScript 之前保存的函数引用仍能调用原闭包。
+
+### 静态数值函数
+
+`registerStaticNumberFunction` 接受签名为 `(Double, Double) -> Double` 的静态函数指针。JavaScript 调用者必须传入两个 Number。调用点满足 V8 的优化条件时可以使用 Fast API。
+
+```scoop
+package example
+
+import scoop.v8.*
+
+@NoGC
+private fun addNumbers(a: Double, b: Double): Double = a + b
+
+fun main() {
+    JsRuntime().use { js ->
+        @Unsafe {
+            js.registerStaticNumberFunction("add", ::addNumbers)
+        }
+        println(js.eval("add(40.5, 1.5)").asInt())
+    }
+}
+```
+
+调用方负责保证函数地址在整个运行环境生命周期内有效。函数必须是无捕获的顶层 `@NoGC` 函数，不能分配对象、抛出异常或重入 JavaScript。需要这些能力时使用托管闭包接口。
+
+## ES 模块
+
+`defineModule(name, source)` 将源码登记到当前实例的虚拟模块表。`JsModule.evaluate()` 和 `js.importModule(name)` 都返回 Promise，成功时结果是模块命名空间对象。
+
+静态 `import` 和动态 `import()` 共享同一套解析规则、模块缓存和求值状态。路径以 `/` 为根。`./` 和 `../` 相对导入方解析，裸名称从根解析。模块支持循环引用、`import.meta.url` 和顶层 `await`。宿主负责提供源文本和外部资源，运行环境没有 Node.js 的 `require` 或文件加载器。
+
+## Promise 和事件循环
+
+最外层脚本调用结束时会处理微任务。`js.pump(limit)` 非阻塞地执行微任务和已就绪的前台任务，默认最多处理 32 个前台任务。需要等待 WebAssembly 编译等后台工作时，应持续在创建线程上推进前台任务。
+
+### 读取和完成 Promise
+
+`promise.state` 返回 `Pending`、`Fulfilled` 或 `Rejected`。`result()` 立即读取结果。若 Promise 仍在等待或已被拒绝，该调用抛出 `JsException`。`js.takeUnhandledRejection()` 取出一个尚未处理的拒绝原因，队列为空时返回 `None`。
+
+要从 Scoop 完成异步操作，调用 `js.deferred()` 创建 `JsDeferred`，向 JavaScript 返回它的 `promise`。操作结束时调用 `resolve(value)` 或 `reject(reason)`，然后关闭 `JsDeferred`。每个实例只能完成一次。
+
+### 使用协程等待结果
+
+在创建线程的 `eventLoop().run` 中使用 `promise.await()` 或 `js.evalAsync(...)`。`evalAsync` 对普通值直接返回，遇到 Promise 时挂起等待。`registerAsyncFunction` 将挂起函数绑定到给定协程作用域，调用时向 JavaScript 返回 Promise。参见[异步示例](../README.md#等待-promise)。
+
+已有事件循环的宿主可以用 `waitForSettlement()` 挂起等待，在同一线程的事件循环中调用 `pump()` 推进任务，恢复后调用 `result()` 读取结果。取消等待会注销对应的回调，JavaScript 仍可继续完成该操作。
+
+## Inspector
+
+每个运行环境提供一个按需创建的进程内 [V8 Inspector](https://v8.dev/docs/inspector) 会话。通过 `js.inspector.use` 管理会话，使用 `dispatch(json)` 发送 DevTools Protocol 请求，用 `receive()` 依次读取响应和通知。队列为空时返回 `None`。
+
+宿主负责调试传输。会话不监听网络端口，收到暂停事件时会自动恢复执行。完整的协议调用见 [Inspector 示例](../tests/features.scoop)。
+
+## 原生实现
+
+`scoop.v8` 使用 `@Extern` 和 `@CLayout` 与[桥接层](../native/engine.hpp)交换固定宽度的值、句柄和带长度的 UTF-8 数据。进程共享一个 V8 Platform。每次操作使用独立的 `HandleScope` 和异常捕获范围，跨调用保留的引用由 V8 `Global` 持有。
+
+Scoop GC 回收包装对象时只提交释放请求。创建线程在调用边界处理这些请求，关闭运行环境时清空其余持久句柄并释放已注册的回调。这样，回收线程无需进入 V8。
+
+引擎启用了 ICU、WebAssembly 和 Inspector。当前构建关闭了指针压缩、V8 Sandbox 和 Temporal。应用应只执行受信任的脚本。有关隔离边界，请参阅 [V8 对不可信代码的建议](https://v8.dev/docs/untrusted-code-mitigations)。

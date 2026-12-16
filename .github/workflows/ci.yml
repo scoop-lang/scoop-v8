@@ -1,0 +1,164 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to match against the packaged Cone
+        required: true
+        type: string
+      skip-tests:
+        description: Only build the candidate for a dry run or a commit with successful main CI
+        type: boolean
+        default: false
+    outputs:
+      scoop-version:
+        value: ${{ jobs.scoop.outputs.version }}
+
+permissions:
+  contents: read
+
+jobs:
+  scoop:
+    uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+
+  sources:
+    needs: scoop
+    # A source-only asyncio dry run (or previously tested tag) needs no engine.
+    if: ${{ !inputs.skip-tests || !startsWith(inputs.tag, 'scoop/scoop.v8.asyncio/') }}
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-26.04
+            target: x86_64-unknown-linux-gnu
+          - runner: xcode-27
+            target: aarch64-apple-darwin
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc-ucrt
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    env:
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: runner.os == 'Windows'
+        name: Install LLVM 22 for the Visual Studio 2026 standard library
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.8-win64.exe'
+          curl.exe -fsSL --retry 3 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -o $installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          exit $setup.ExitCode
+      - if: runner.os == 'Linux'
+        name: Install Clang and the GNU C++ runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang-22 llvm-22 lld-22 libclang-rt-22-dev patchelf
+      - name: Restore the V8 archive, public headers and ABI flags
+        id: engine
+        uses: actions/cache/restore@v6
+        with:
+          path: .build/engine
+          key: v8-${{ matrix.runner }}-${{ hashFiles('scripts/build_v8.py', 'scripts/release.gn') }}
+      - if: steps.engine.outputs.cache-hit != 'true'
+        name: Build V8 with its pinned GN and Ninja
+        run: python scripts/build_v8.py --pinned-tools -j 4
+      - if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .build/engine
+          key: ${{ steps.engine.outputs.cache-primary-key }}
+      - name: Build the C++ bridge
+        run: python scripts/build_bridge.py
+      - if: ${{ !inputs.skip-tests }}
+        uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+      - if: ${{ !inputs.skip-tests }}
+        name: Run the library tests and the host example
+        run: |
+          driver=scoop
+          if [[ "$RUNNER_OS" == Windows ]]; then driver=sco; fi
+          for project in . asyncio; do
+            "$driver" test "$project" --release
+          done
+          "$driver" run examples/hello --release
+      - name: Stage the target archives
+        run: |
+          mkdir -p dist
+          cp -R "native/$TARGET" dist/
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cp native/THIRD_PARTY_NOTICES.txt dist/
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  candidate:
+    needs: [scoop, sources]
+    if: ${{ !cancelled() && needs.scoop.result == 'success' && (needs.sources.result == 'success' || needs.sources.result == 'skipped') }}
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+        with:
+          version: ${{ needs.scoop.outputs.version }}
+      - if: needs.sources.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: native-*
+          path: native
+          merge-multiple: true
+      - name: Package the Cones selected by the release tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          case "$TAG" in
+            "") names=(scoop.v8 scoop.v8.asyncio) ;;
+            scoop/scoop.v8/v*) names=(scoop.v8) ;;
+            scoop/scoop.v8.asyncio/v*) names=(scoop.v8.asyncio) ;;
+            *) echo "::error::Unknown release tag $TAG"; exit 1 ;;
+          esac
+          for name in "${names[@]}"; do
+            project=.
+            if [[ "$name" == scoop.v8.asyncio ]]; then project=asyncio; fi
+            root="candidate/$name"
+            scoop-pm package "$project" --offline --target-dir "$RUNNER_TEMP/packages"
+            scoop-pm registry init --root "$root"
+            scoop-pm registry add --root "$root" "$RUNNER_TEMP/packages/package/scoop/$name/"*.tar.zst
+            expected=$(jq -r '"\(.group)/\(.name)/v\(.versions[0].version)"' "$root/packages/scoop/$name.json")
+            echo "Packaged $expected"
+            if [[ -n "$TAG" && "$TAG" != "$expected" ]]; then
+              echo "::error::Expected release tag $expected"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: registry-candidate
+          path: candidate/
+          if-no-files-found: error
+          compression-level: 0

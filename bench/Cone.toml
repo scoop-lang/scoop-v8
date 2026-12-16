@@ -5,7 +5,11 @@ group = "scoop.bench"
 name = "v8-bench"
 kind = "executable"
 version = "0.1.0"
-supported-targets = ["aarch64-apple-darwin"]
+supported-targets = [
+    "aarch64-apple-darwin",
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc-ucrt",
+]
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
