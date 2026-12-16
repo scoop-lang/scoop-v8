@@ -68,4 +68,4 @@ python3 scripts/bench.py --rounds 21 --out .build/samples.json
 
 控制台和 JSON 文件中的所有时间单位均为 ns/次。JSON 文件同时记录每轮数据和运行环境信息。可用 `--baseline <可执行文件>` 在同一轮中加入另一个 Scoop 构建进行比较。
 
-若只需测量链接阶段，可在 macOS 上运行 [`scripts/measure_link.sh`](https://github.com/scoop-lang/scoop-v8/blob/main/scripts/measure_link.sh)。脚本先生成 `.slib`，再单独测量 `scoop link` 的耗时与峰值内存。
+若只需测量链接阶段，可在 macOS 上运行 [`scripts/measure_link.sh`](https://github.com/scoop-lang/scoop-v8/blob/main/scripts/measure_link.sh)。脚本先生成 `.slib`，使用 `jq` 从构建输出中读取依赖列表，再通过 `/usr/bin/time -l` 单独测量 `scoop link` 的耗时与峰值内存。
