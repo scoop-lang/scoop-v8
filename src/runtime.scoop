@@ -133,6 +133,7 @@ public class JsRuntime public constructor() : Closeable {
         @Unsafe {
             if (index < 8L) {
                 val raw = slots.load(index + 1L)
+                if (raw.tag == 3) return JsValue.Number(Double.fromBits(raw.bits))
                 if (raw.tag >= 0) return decode(raw)
             }
             return decode(nativeArg(frame, index.toInt()))
@@ -141,7 +142,10 @@ public class JsRuntime public constructor() : Closeable {
 
     public fun registerFunction(name: String, body: (Array<JsValue>) -> JsValue) {
         bind(name) { frame, count, slots ->
-            val args = Array<JsValue>(count.toLong()) { index -> argument(frame, slots, index) }
+            val args: Array<JsValue> = if (count == 2)
+                [argument(frame, slots, 0L), argument(frame, slots, 1L)]
+            else
+                Array<JsValue>(count.toLong()) { index -> argument(frame, slots, index) }
             body(args)
         }
     }
@@ -163,6 +167,13 @@ public class JsRuntime public constructor() : Closeable {
                     try {
                         val result = body(frame, count, slots)
                         when (result) {
+                            case JsValue.Number(val n) -> {
+                                @Unsafe {
+                                    slots.store(Wire(3, 0, n.toBits()))
+                                }
+                                return 1
+                            }
+
                             case JsValue.Text(val text) -> {
                                 withText(text) { v ->
                                     @Unsafe {

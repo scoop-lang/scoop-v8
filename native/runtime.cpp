@@ -149,31 +149,13 @@ Wire Runtime::own(Tag kind, Local<Data> data) {
 }
 
 Wire Runtime::encode(Local<Value> v) {
-  if (v->IsNumber())
-    return number(v.As<Number>()->Value());
-  if (v->IsUndefined())
-    return {UndefinedValue};
-  if (v->IsNull())
-    return {NullValue};
-  if (v->IsBoolean())
-    return {BooleanValue, 0, v->IsTrue()};
-  if (v->IsString()) {
-    auto string = v.As<String>();
-    buffer.resize(string->Utf8LengthV2(isolate));
-    string->WriteUtf8V2(isolate, buffer.data(), buffer.size(),
-                        String::WriteFlags::kReplaceInvalidUtf8);
-    return text(buffer);
-  }
-  if (v->IsBigInt()) {
-    bool exact;
-    int64_t n = v.As<BigInt>()->Int64Value(&exact);
-    if (exact)
-      return {Signed, 0, n};
-    uint64_t u = v.As<BigInt>()->Uint64Value(&exact);
-    if (exact)
-      return {Unsigned, 0, std::bit_cast<int64_t>(u)};
+  auto scalar = primitive(v);
+  if (scalar.tag != Error)
+    return scalar;
+  if (v->IsString())
+    return encodeString(isolate, v.As<String>(), buffer);
+  if (v->IsBigInt())
     return own(Big, v);
-  }
   return own(v->IsFunction()  ? FunctionValue
              : v->IsArray()   ? ArrayValue
              : v->IsPromise() ? PromiseValue

@@ -157,26 +157,52 @@ extern "C" Wire s8_call(Runtime *r, Wire target, Wire receiver, Wire *args,
   return s.result(fn->Call(s.context, self, count, argv));
 }
 
+static void dispatch(Binding *binding, Frame &frame, Wire *slots) {
+  auto &info = frame.args;
+  int status =
+      binding->callback(binding->context, &frame, info.Length(), slots);
+  if (status == 1) {
+    if (slots[0].tag == NumberValue)
+      info.GetReturnValue().Set(std::bit_cast<double>(slots[0].bits));
+    else
+      info.GetReturnValue().Set(frame.runtime->decode(slots[0]));
+  } else if (status == 0) {
+    raise(info.GetIsolate(), "Scoop callback failed");
+  }
+}
+
+[[gnu::noinline]] static void invokeGeneral(Binding *binding, Frame &frame) {
+  auto &info = frame.args;
+  // Slot zero holds the result. Keep string bytes distinct across arguments
+  // and reentry. A reference is only rooted when Scoop actually reads it.
+  Wire slots[9];
+  std::optional<std::array<std::string, 8>> strings;
+  for (int n = 0; n < info.Length() && n < 8; ++n) {
+    auto arg = info[n];
+    auto &slot = slots[n + 1];
+    slot = primitive(arg);
+    if (slot.tag == Error && arg->IsString()) {
+      if (!strings)
+        strings.emplace();
+      slot = encodeString(info.GetIsolate(), arg.As<String>(), (*strings)[n]);
+    }
+  }
+  dispatch(binding, frame, slots);
+}
+
 static void invoke(const FunctionCallbackInfo<Value> &info) {
   auto *binding = static_cast<Binding *>(
       info.Data().As<External>()->Value(kExternalPointerTypeTagDefault));
   Frame frame{current(info.GetIsolate()), info};
-  // Slot zero is the result. The first eight scalars travel with the
-  // callback, so common calls enter the managed runtime exactly once.
-  Wire slots[9];
-  for (int n = 0; n < info.Length() && n < 8; ++n) {
-    auto arg = info[n];
-    slots[n + 1] =
-        (arg->IsNumber() || arg->IsBoolean() || arg->IsNullOrUndefined())
-            ? frame.runtime->encode(arg)
-            : Wire{Error};
+  // Keep the common binary numeric case free of loops and text buffers.
+  if (info.Length() == 2 && info[0]->IsNumber() && info[1]->IsNumber()) {
+    Wire slots[3];
+    slots[1] = number(info[0].As<Number>()->Value());
+    slots[2] = number(info[1].As<Number>()->Value());
+    dispatch(binding, frame, slots);
+  } else {
+    invokeGeneral(binding, frame);
   }
-  int status =
-      binding->callback(binding->context, &frame, info.Length(), slots);
-  if (status == 1)
-    info.GetReturnValue().Set(frame.runtime->decode(slots[0]));
-  if (status == 0)
-    raise(info.GetIsolate(), "Scoop callback failed");
 }
 
 extern "C" Wire s8_register(Runtime *r, Wire name, Callback callback,

@@ -24,6 +24,7 @@ C++ 仅操作 V8 和平台资源，通过 C ABI 传递固定宽度的值、指�
 * 按 pthread 的真实栈边界设置栈限制，为 C++、异常和回调预留空间。工作线程可用 scoop.platform 的 ThreadAttributes 显式设置栈大小。递归越界应成为可捕获的 JS RangeError。
 * 用 use 或 try/finally 确定性关闭 runtime。V8 临时对象只存在于 HandleScope。跨调用的引用由 Global 保活，单个句柄可以显式释放。Scoop 的 release 钩子只提交句柄回收请求，GC 线程不操作 V8。所有者在调用边界清理，关闭时重置所有剩余 Global，并允许 Scoop 包装对象更晚回收。
 * 标量复制传递，区分 undefined、null、Boolean、Number（保留 NaN 和负零）、BigInt 与字符串。不能无损转成 64 位的 BigInt 保留 V8 引用。字符串带长度，可含 NUL，孤立代理项输出为 U+FFFD。字节用 Uint8Array 等视图按实际范围复制，指针不跨借用期。引用禁止跨 runtime 混用。
+* JS 调用宿主时，前八个参数中的原始值随回调一次传入，文本缓冲区归当前调用帧所有。对象、超宽 BigInt 和超出八项的参数按需读取，避免为未读取的值创建持久句柄。通用回调可保留整个参数数组，固定二元回调严格检查参数个数。
 * 通过可复用 ForeignCallback 保活闭包。JS 回调允许同步重入；捕获 Scoop 异常并显式转为 JS Error。TryCatch 将 JS 异常的消息、文件、行列和栈传回 Scoop，业务失败后运行环境可继续使用。关闭时先解除 V8 一侧的可达性，再释放回调注册。
 
 ## 模块、异步和调试

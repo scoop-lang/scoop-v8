@@ -137,6 +137,58 @@ private class RuntimeTests {
             }
     }
     @Test
+    fun callbackArguments() {
+        JsRuntime()
+            .use { js ->
+                js
+                    .registerBinaryFunction("add") { a, b ->
+                        JsValue.Number(a.asDouble() + b.asDouble())
+                    }
+                assertTrue(
+                    js
+                        .eval("Object.is(add(-0,-0),-0) && Number.isNaN(add(Infinity,-Infinity))")
+                        .asBoolean()
+                )
+                assertEquals(0.75, js.eval("add(0.5,0.25)").asDouble())
+                assertFailsWith<JsException> { js.eval("add(1, 2, 3)") }
+                js
+                    .registerFunction("mixed") { args ->
+                        assertEquals(10L, args.size)
+                        assertEquals("中\u0000a", args[0].asString())
+                        assertEquals("🌍", args[1].asString())
+                        assertEquals(Long.MIN_VALUE, args[2].asLong())
+                        assertEquals(ULong.MAX_VALUE, args[3].asULong())
+                        assertEquals("1267650600228229401496703205376", js.toJsString(args[4]))
+                        args[4].close()
+                        assertTrue(args[5].asBoolean())
+                        assertEquals("�", args[6].asString())
+                        assertEquals("", args[7].asString())
+                        assertEquals("tail", args[8].asString())
+                        assertEquals(42, args[9].asInt())
+                        JsValue.Text(args[0].asString() + args[1].asString())
+                    }
+                assertEquals(
+                    "中\u0000a🌍",
+                    js
+                        .eval(
+                            "mixed('中\\0a','🌍',-(2n**63n),2n**64n-1n,2n**100n,true,String.fromCharCode(55296),'','tail',42)"
+                        )
+                        .asString()
+                )
+                val saved = ArrayList<Array<JsValue>>()
+                js
+                    .registerFunction("keep") { args ->
+                        saved.add(args)
+                        JsValue.Undefined
+                    }
+                js.eval("keep(1, 2); keep('first', 'second'); keep(3, 4)")
+                gcCollect()
+                assertEquals(1, saved[0][0].asInt())
+                assertEquals("second", saved[1][1].asString())
+                assertEquals(4, saved[2][1].asInt())
+            }
+    }
+    @Test
     fun handlesAndGc() {
         val js = JsRuntime()
         val item = js.newObject()

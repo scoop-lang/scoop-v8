@@ -141,6 +141,34 @@ inline Wire text(std::string &s) {
 inline Wire number(double x) {
   return {NumberValue, 0, std::bit_cast<int64_t>(x)};
 }
+// Only encode values that do not need an owned handle or backing storage.
+inline Wire primitive(Local<Value> v) {
+  if (v->IsNumber())
+    return number(v.As<Number>()->Value());
+  if (v->IsUndefined())
+    return {UndefinedValue};
+  if (v->IsNull())
+    return {NullValue};
+  if (v->IsBoolean())
+    return {BooleanValue, 0, v->IsTrue()};
+  if (v->IsBigInt()) {
+    bool exact;
+    int64_t n = v.As<BigInt>()->Int64Value(&exact);
+    if (exact)
+      return {Signed, 0, n};
+    uint64_t u = v.As<BigInt>()->Uint64Value(&exact);
+    if (exact)
+      return {Unsigned, 0, std::bit_cast<int64_t>(u)};
+  }
+  return {Error};
+}
+inline Wire encodeString(Isolate *isolate, Local<String> string,
+                         std::string &buffer) {
+  buffer.resize(string->Utf8LengthV2(isolate));
+  string->WriteUtf8V2(isolate, buffer.data(), buffer.size(),
+                      String::WriteFlags::kReplaceInvalidUtf8);
+  return text(buffer);
+}
 inline Local<Value> raise(Isolate *isolate, const char *message) {
   isolate->ThrowException(Exception::Error(str(isolate, message)));
   return {};
