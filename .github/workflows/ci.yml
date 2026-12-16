@@ -58,6 +58,15 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
+      - if: runner.os == 'Windows'
+        name: Install LLVM 22 for the Visual Studio 2026 standard library
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.8-win64.exe'
+          curl.exe -fsSL --retry 3 https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe -o $installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $setup = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
+          exit $setup.ExitCode
       - if: runner.os == 'Linux'
         name: Install Clang and the GNU C++ runtime
         run: |
