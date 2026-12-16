@@ -1,25 +1,29 @@
 # scoop-v8
 
-在 macOS ARM64 上用 Scoop 托管独立的 V8。同步库 `scoop.v8` 只依赖 core 和 platform，协程扩展 `scoop.v8.asyncio` 可单独使用。宿主程序静态链接 V8，运行时不依赖 Node.js。
+在 Scoop 应用中运行 JavaScript。应用可以执行脚本和 ES 模块、向 JavaScript 注册 Scoop 函数，也可以在协程中等待 Promise。V8 静态链接到宿主程序，部署时无需 Node.js 或单独的启动快照。
 
-[集成方案](docs/design.md) · [性能与复现](docs/benchmarks.md) · [回调性能分析](docs/callback-performance.md) · [可运行示例](examples/hello/src/main.scoop)
+| Cone | 用途 |
+| --- | --- |
+| `scoop.v8` | 脚本、模块、对象、二进制数据、宿主回调、Promise 和 Inspector |
+| `scoop.v8.asyncio` | 在 `scoop.asyncio` 事件循环中等待 Promise，向 JavaScript 暴露挂起函数 |
 
-## 本机构建
+支持 macOS ARM64、Linux x86-64（glibc）和 Windows x64（MSVC UCRT）。使用 V8 14.6.202.34，配套 Scoop 0.1.0-alpha.6。各平台的工具和构建命令见[构建指南](docs/build.md)。
 
-需要原生 Apple Silicon 环境、完整 Xcode、Python 3、GN、Ninja 和 Scoop。本轮验证使用 Scoop 0.1.0-alpha.5。确保 `xcrun` 指向 Xcode，且 `gn`、`ninja`、`scoop` 在 PATH。下载使用当前 shell 的 `https_proxy`。在仓库根目录执行以下命令。
+> **只执行受信任的脚本。** JavaScript 在应用进程内运行，V8 Sandbox 已关闭。脚本可以调用宿主暴露的能力，长时间运行的脚本也会占用当前线程。
+
+## 运行示例
+
+在仓库根目录[构建 V8 和桥接库](docs/build.md)后运行[示例程序](https://github.com/scoop-lang/scoop-v8/blob/main/examples/hello/src/main.scoop)。
 
 ```sh
-python3 scripts/build_v8.py -j 10
-./scripts/build_bridge.sh
-scoop build examples/hello --release -o .build/hello
-.build/hello
-scoop test . --release
-scoop test asyncio --release
+scoop run examples/hello --release
 ```
 
-示例在 8 MiB 栈的工作线程上运行模块，通过宿主回调得到 `42`。V8 固定为 14.6.202.34，源码和构建缓存位于 `.build/`。GN 配置见 [release.gn](scripts/release.gn)。两份普通归档由脚本放在 `native/aarch64-apple-darwin/`，修改 C++ 后只需重跑第二步。生成的二进制不入 Git。分发引擎或二进制包前，请一并处理 V8、ICU 等第三方许可，查看 `.build/v8/LICENSE*` 与 `.build/v8/third_party/`。
+Windows 使用 `sco run examples/hello --release`。示例在一个栈大小为 8 MiB 的工作线程上创建运行环境，加载 ES 模块并调用 Scoop 函数，输出 `42`。
 
-在同级应用的 Cone.toml 中添加本地依赖。使用协程扩展时还需依赖 `scoop:scoop.asyncio` 0.1.2 和 `scoop:scoop.v8.asyncio`，路径为 `../scoop-v8/asyncio`。
+## 在应用中使用
+
+以下示例使用本地源码。将应用目录与已构建的 `scoop-v8` 目录放在同一级，在应用的 `Cone.toml` 中声明依赖。
 
 ```toml
 [dependencies]
@@ -28,53 +32,55 @@ scoop test asyncio --release
 "scoop:scoop.v8" = { path = "../scoop-v8" }
 ```
 
-## 执行脚本与双向调用
+将下列代码保存到应用的 `src/main.scoop`。第一次调用从 JavaScript 进入 Scoop，第二次由 Scoop 调用 JavaScript。程序输出两行 `42`。
 
 ```scoop
+package example
+
 import scoop.v8.*
 
 fun main() {
     JsRuntime().use { js ->
-        js.registerFunction("add") { args ->
-            JsValue.number(args[0].asInt() + args[1].asInt())
+        js.registerBinaryFunction("add") { a, b ->
+            JsValue.number(a.asInt() + b.asInt())
         }
         println(js.eval("add(20, 22)", "main.js").asInt())
+
         js.eval("function mul(x, y) { return x * y }")
         println(js.call("mul", 6, 7).asInt())
     }
 }
 ```
 
-* 一个 runtime 对应一个 Isolate 和一个 Context。在创建它的线程上调用和关闭。多个线程可分别创建实例。请用 `use` 或 `finally` 关闭 runtime，尤其是注册了宿主闭包的实例。闭包保活到 runtime 关闭，适合在初始化时注册。若函数只接受两个参数，`js.registerBinaryFunction("add") { a, b -> JsValue.number(a.asInt() + b.asInt()) }` 可省掉参数数组。
-* 同一脚本多次执行用 `js.compile(source).use { script -> script.run() }`。固定函数可用 `js.get("mul").asFunction()` 复用。通过 `obj.callMethod` 或 `fn.apply` 指定接收者。JS 异常会抛出含文件、行列与栈的 `JsException`。回调抛出的异常可由 JS 捕获。
-* `JsValue` 提供显式的类型分支。精确整数读取用 `asInt()`，BigInt 用 `asLong()` 或 `asULong()`，更大的 BigInt 用 `js.toJsString` 取十进制文本。对象、数组、函数、Promise 是同一引用的不同视图，关闭引用会使所有别名失效。运行期间可主动释放临时句柄，或在 Scoop GC 后由下一个调用回收。runtime 关闭会清空所有 JS 根。
-* `js.newObject()`、`js.newArray()` 支持下标读写。对象支持 Symbol 键的 `getProperty` / `setProperty`。通过 `js.bytes(array)` 创建 Uint8Array，`view.copyBytes()` 复制视图范围。反复收发固定大小的数据可用 `view.writeBytes(input)` 和 `view.copyBytesTo(output)`，输入为 `Array<Byte>`，输出为 `MutableArray<Byte>`，长度须与视图的字节数相同。结构化文本可用 `parseJson` 和 `stringify`。
+在应用目录执行 `scoop run . --release`，Windows 上使用 `sco run . --release`。
 
-### 高频数值回调
+`JsRuntime` 保存脚本定义的全局变量、函数和模块。所有操作都在创建它的线程上执行。`use` 在正常返回和抛出异常时都会关闭运行环境。
 
-对两个 JS Number 做纯数值计算时，可显式注册顶层 `@NoGC` 函数。JS 传入的参数必须恰好为两个 Number，错误会抛出 JS 异常。普通调用和 JIT 优化后的调用都遵守这一约定。
+## 选择回调接口
 
-```scoop
-import scoop.v8.*
+| 接口 | 适用场景 | JavaScript 调用约定 |
+| --- | --- | --- |
+| `registerFunction` | 参数个数可变，需要访问参数数组 | 任意个参数 |
+| `registerBinaryFunction` | 正好两个参数，可以捕获状态或抛出异常 | 两个任意类型的值 |
+| `registerStaticNumberFunction` | 无捕获、无分配的顶层 `@NoGC` 数值函数 | 两个 Number，返回 Number |
+| `registerAsyncFunction` | 在事件循环中执行挂起操作 | 任意个参数，返回 Promise |
 
-@NoGC
-private fun addNumbers(a: Double, b: Double): Double = a + b
+静态数值接口需要 `@Unsafe`。使用前请阅读[函数指针的生命周期与调用限制](docs/design.md#静态数值函数)。`registerAsyncFunction` 由 `scoop.v8.asyncio` 提供。
 
-fun main() {
-    JsRuntime().use { js ->
-        @Unsafe {
-            js.registerStaticNumberFunction("add", ::addNumbers)
-        }
-        println(js.eval("add(40.5, 1.5)").asInt())
-    }
-}
+## 等待 Promise
+
+在同一个 `[dependencies]` 表中添加以下依赖。
+
+```toml
+"scoop:scoop.asyncio" = "0.1.2"
+"scoop:scoop.v8.asyncio" = { path = "../scoop-v8/asyncio" }
 ```
 
-`@Unsafe` 要求函数地址直到 runtime 关闭都有效。只传入上述静态函数地址，函数不能分配、抛错、调用 JS 或捕获对象。需要闭包、可变参数、异常处理或重入时使用 `registerBinaryFunction` 或 `registerFunction`。选型和复测命令见[回调性能分析](docs/callback-performance.md)。
-
-## 模块、事件循环与调试
+下面的模块通过顶层 `await` 等待 Scoop 挂起函数。`evalAsync` 等待动态导入完成并返回导出的值，程序输出 `42`。
 
 ```scoop
+package example
+
 import scoop.asyncio.*
 import scoop.v8.*
 import scoop.v8.asyncio.*
@@ -93,7 +99,11 @@ fun main() {
 }
 ```
 
-* 先用 `defineModule` 登记源文本，再通过返回的 `JsModule.evaluate()`、`js.importModule` 或 JS 的 `import()` 得到命名空间 Promise。根路径为 `/`，相对导入从调用文件解析，裸名称从根解析。仅支持已登记的 JS 源模块，不隐式访问文件系统或网络。
-* `js.deferred()` 提供 `promise`、`resolve`、`reject`。同步代码可读取 `state` 和 `result()`。调用结束时运行微任务。自建循环可调用 `js.pump()` 非阻塞地推进前台任务，并用 `js.takeUnhandledRejection()` 消费拒绝。异步代码在创建线程绑定的 `eventLoop().run` 中使用 `await()` 或 `evalAsync`。让整个作用域在 runtime 关闭前结束。活跃调用或等待者存在时关闭会抛出异常。取消等待会注销 Scoop 回调，底层 JS 工作可以继续。自带驱动的单线程宿主可用 `waitForSettlement()` 等待完成，自行在同一线程推进 `pump()`。
-* `js.inspector.use` 提供 `dispatch(json)` 与 `receive()`，支持进程内 DevTools Protocol 请求和通知。使用方式见 [功能测试](tests/features.scoop)。暂停事件自动恢复，不提供网络服务或交互式断点循环。
-* 这是受信任脚本宿主。没有 Node 的 `require`、内置网络和定时器，长时间运行的 JS 会占用当前线程。不要在应用进程内执行不可信脚本。
+模块由宿主提供源码。`import` 和 `import()` 只查找已登记的模块，不会读取文件或发起网络请求。
+
+## 文档
+
+- [构建与发布](docs/build.md)介绍本机编译、原生归档、测试和 Registry 发布流程。
+- [运行环境与 API](docs/design.md)说明值转换、资源释放、异常、线程、异步操作和调试。
+- [性能基准](docs/benchmarks.md)比较启动、脚本执行、函数调用和二进制传输的开销。
+- [回调性能](docs/callback-performance.md)比较不同宿主回调接口的耗时和分配量。
