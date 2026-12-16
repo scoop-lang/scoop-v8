@@ -5,6 +5,11 @@
 namespace s8 {
 extern "C" Wire s8_register(Runtime *, Wire, Callback, void *);
 
+// Called only in the slow control process, before creating its first isolate.
+extern "C" void probe_disable_fast_api() {
+  V8::SetFlagsFromString("--no-turbo-fast-api-calls");
+}
+
 static void raw(const FunctionCallbackInfo<Value> &info) {
   if (info.Length() != 2 || !info[0]->IsNumber() || !info[1]->IsNumber()) {
     raise(info.GetIsolate(), "expected two numbers");
@@ -39,13 +44,13 @@ extern "C" bool probe_install(int32_t mode, Callback callback, void *context) {
 }
 
 // Force every iteration through the same indirect call, even for C++.
-__attribute__((noinline)) static int32_t loop(int32_t n, Callback callback,
-                                              void *context) {
+[[gnu::noinline]] static int32_t loop(int32_t n, bool fraction,
+                                      Callback callback, void *context) {
   Wire slots[3];
   double sum = 0;
   for (int32_t i = 0; i < n; ++i) {
-    slots[1] = number(i & 255);
-    slots[2] = number(1);
+    slots[1] = number((i & 255) + (fraction ? 0.25 : 0.0));
+    slots[2] = number(fraction ? 0.5 : 1.0);
     if (callback(context, nullptr, 2, slots) != 1 ||
         slots[0].tag != NumberValue)
       return -1;
@@ -54,8 +59,8 @@ __attribute__((noinline)) static int32_t loop(int32_t n, Callback callback,
   return static_cast<int32_t>(sum);
 }
 
-extern "C" int32_t probe_loop(int32_t n, bool use_native, Callback callback,
-                              void *context) {
-  return loop(n, use_native ? add : callback, context);
+extern "C" int32_t probe_loop(int32_t n, bool use_native, bool fraction,
+                              Callback callback, void *context) {
+  return loop(n, fraction, use_native ? add : callback, context);
 }
 } // namespace s8

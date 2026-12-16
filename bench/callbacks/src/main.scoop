@@ -17,13 +17,20 @@ private fun install(
     context: Ptr<Unit>
 ): Boolean
 
+@Extern(name = "probe_disable_fast_api")
+private fun disableFastApi(): Unit
+
 @Extern(name = "probe_loop")
 private fun loop(
     n: Int,
     native: Boolean,
+    fraction: Boolean,
     callback: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>,
     context: Ptr<Unit>
 ): Int
+
+@NoGC
+private fun add(a: Double, b: Double): Double = a + b
 
 @NoGC
 private fun sum(count: Int, slots: Ptr<Slot>): Int {
@@ -52,10 +59,29 @@ private fun record(name: String, profile: Boolean, run: (Int) -> Int) {
     run(n / 4)
     var left = if (profile) 200 else 1
     while (left > 0) {
+        val before = gcNurseryState()
         val start = now()
         val result = run(n)
         val elapsed = now() - start
-        println(name + " " + elapsed.toString() + " " + n.toString() + " " + result.toString())
+        val after = gcNurseryState()
+        val bytes = after.nurseryAllocatedBytes - before.nurseryAllocatedBytes
+        val minors = after.minorCollections - before.minorCollections
+        val pause = after.minorPauseNanos - before.minorPauseNanos
+        println(
+            name +
+                " " +
+                elapsed.toString() +
+                " " +
+                n.toString() +
+                " " +
+                result.toString() +
+                " " +
+                bytes.toString() +
+                " " +
+                minors.toString() +
+                " " +
+                pause.toString()
+        )
         left -= 1
     }
 }
@@ -71,22 +97,26 @@ fun main(args: Array<String>) {
     )
     try {
         if (name == "loop_c" || name == "loop_static" || name == "loop_managed") {
-            val ptr: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int> = if (name ==
-                "loop_static"
-            )
-                ::direct
-            else
-                cb.function
+            val staticTarget: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int> = ::direct
+            val ptr = if (name == "loop_static") staticTarget else cb.function
             record(name, profile) { n ->
                 @Unsafe {
-                    return@record loop(n, name == "loop_c", ptr, cb.context)
+                    return@record loop(
+                        n,
+                        name == "loop_c",
+                        workloadName == "fromFraction",
+                        ptr,
+                        cb.context
+                    )
                 }
             }
             return
         }
+        val slow = name == "static_slow"
+        if (slow) disableFastApi()
         JsRuntime()
             .use { js ->
-                when (name) {
+                when (if (slow) "static" else name) {
                     case "text" ->
                         js
                             .registerBinaryFunction("host") { a, b ->
@@ -100,6 +130,13 @@ fun main(args: Array<String>) {
                             .registerBinaryFunction("host") { a, b ->
                                 JsValue.number((a.asLong() + b.asLong()).toInt())
                             }
+
+                    case "static" -> {
+                        @Unsafe {
+                            js.registerStaticNumberFunction("host", ::add)
+                        }
+                    }
+
                     case "array" ->
                         js
                             .registerFunction("host") { args ->
