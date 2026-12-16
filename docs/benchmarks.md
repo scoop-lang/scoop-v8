@@ -2,6 +2,8 @@
 
 测量日期为 2026-12-16。主机为 Apple M4 Pro、64 GiB、macOS 27.3，Xcode 27.3、Apple Clang 21、GN 2614 和 Ninja 1.13.2。使用安装版 Scoop 0.1.0-alpha.4（cab8a8b2b）、scoop.platform 0.1.1、Node.js v26.15.0。Scoop 静态链接上游 V8 14.6.202.34，Node 自带 14.6.202.34-node.58。两者均使用原生 arm64 和 JIT。Scoop 构建选项见 [release.gn](../scripts/release.gn)，两边的补丁和编译选项存在差异。
 
+下面的表格保留最初的两版数据。针对 JS 调宿主的后续优化、当前结果、分层对照和编译器建议见[回调性能分析](callback-performance.md)。
+
 ## 读数
 
 在同一台机器上轮换启动初版 Scoop、优化版 Scoop 与 Node 共 21 轮。每轮每个程序都使用新进程，校验所有输出。表中列出每轮每操作平均耗时的中位数和第 95 百分位数，越低越好。P95 描述轮次间的波动，不能当作单次调用的尾延迟。初版为本仓库 `39aee6a`，优化版为 `0a4c254`。空格处表示初版没有该接口或测项。
@@ -44,7 +46,7 @@
 4. 读二进制时临时保活 V8 backing store，直接复制为 Scoop 数组。反复分配大数组仍有成本。使用 `writeBytes` 和 `copyBytesTo` 后，64 KiB 往返从 13.44 µs 降为 1.93 µs。循环内可以优先在同一侧完成计算，或批量传递数据。
 5. Promise 通过 V8 reaction 精确唤醒对应等待者。取消会注销回调，迟到的结果不访问过期上下文。宿主事件循环在前台队列空闲时退避，Scoop 主动兑现时不必等下一轮定时器。
 
-这组结果支持在现有 Scoop 应用中嵌入长期复用的 V8 实例。纯 JS 计算接近，Scoop 的单次 JS 到宿主通用回调仍约为 Node-API 的 5.7 倍。新建运行环境也有可观成本，不建议每个请求都新建 Isolate。
+这组结果支持在现有 Scoop 应用中嵌入长期复用的 V8 实例。纯 JS 计算接近，当时的 JS 到宿主通用回调约为 Node-API 的 5.7 倍，后续改进见[回调性能分析](callback-performance.md)。新建运行环境也有可观成本，不建议每个请求都新建 Isolate。
 
 ## 构建与资源
 
