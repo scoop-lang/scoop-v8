@@ -3,8 +3,16 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.v8"
-version = "0.1.0"
+version = "0.1.1"
 kind = "library"
+description = "在 Scoop 中嵌入 V8，执行 JavaScript 脚本和 ES 模块，注册宿主函数"
+categories = ["base", "javascript"]
+keywords = ["V8", "JavaScript", "ECMAScript", "模块", "Promise", "Inspector", "脚本"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+repository = "https://github.com/scoop-lang/scoop-v8"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-v8/blob/main/docs/build.md"
+readme = "README.md"
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",

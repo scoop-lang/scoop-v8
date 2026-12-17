@@ -3,8 +3,16 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.v8.asyncio"
-version = "0.1.0"
+version = "0.1.1"
 kind = "library"
+description = "在 Scoop 事件循环中等待 JavaScript Promise，向 V8 暴露挂起函数"
+long-description = "将 V8 接入 scoop.asyncio 事件循环，在协程中等待 JavaScript Promise，并把 Scoop 挂起函数注册为返回 Promise 的 JavaScript 函数。"
+categories = ["base", "javascript"]
+keywords = ["V8", "JavaScript", "asyncio", "Promise", "异步", "协程", "事件循环"]
+authors = [{ name = "Chen Xu", email = "windoze@0d0a.com" }]
+repository = "https://github.com/scoop-lang/scoop-v8"
+homepage = "https://scoop-lang.org/"
+documentation = "https://github.com/scoop-lang/scoop-v8/blob/main/docs/build.md"
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",
@@ -21,7 +29,7 @@ path = "tests"
 "scoop:scoop.core" = "0.1.0"
 "scoop:scoop.std" = "0.1.0"
 "scoop:scoop.platform" = "0.1.1"
-"scoop:scoop.v8" = { version = "0.1.0", path = ".." }
+"scoop:scoop.v8" = { version = "0.1.1", path = ".." }
 "scoop:scoop.asyncio" = "0.1.2"
 
 [test-dependencies]
