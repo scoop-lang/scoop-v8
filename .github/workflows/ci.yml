@@ -23,7 +23,7 @@ permissions:
 
 jobs:
   scoop:
-    uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+    uses: scoop-lang/scoop-base-cones/.github/workflows/latest-scoop.yml@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
 
   sources:
     needs: scoop
@@ -89,7 +89,7 @@ jobs:
       - name: Build the C++ bridge
         run: python scripts/build_bridge.py
       - if: ${{ !inputs.skip-tests }}
-        uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+        uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
         with:
           version: ${{ needs.scoop.outputs.version }}
       - if: ${{ !inputs.skip-tests }}
@@ -123,7 +123,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@f7cc53aa1727f15311c61511407cbcc9ec82aeddf1b2abf76e2b49d7eb5b765d
+      - uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
         with:
           version: ${{ needs.scoop.outputs.version }}
       - if: needs.sources.result == 'success'
@@ -150,6 +150,12 @@ jobs:
             scoop-pm registry init --root "$root"
             scoop-pm registry add --root "$root" "$RUNNER_TEMP/packages/package/scoop/$name/"*.tar.zst
             expected=$(jq -r '"\(.group)/\(.name)/v\(.versions[0].version)"' "$root/packages/scoop/$name.json")
+            jq -e --arg name "$name" '
+              .search == 1 and (.packages | length == 1) and
+              (.packages[0] | .group == "scoop" and .name == $name and .description and
+                (.categories | length > 0) and (.keywords | length > 0))
+            ' "$root/packages.json"
+            jq -e '.metadata | .repository and (.authors | length > 0)' "$root/metadata/scoop/$name/"*.json
             echo "Packaged $expected"
             if [[ -n "$TAG" && "$TAG" != "$expected" ]]; then
               echo "::error::Expected release tag $expected"

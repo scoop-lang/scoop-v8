@@ -7,9 +7,19 @@
 | `scoop.v8` | 脚本、模块、对象、二进制数据、宿主回调、Promise 和 Inspector |
 | `scoop.v8.asyncio` | 在 `scoop.asyncio` 事件循环中等待 Promise，向 JavaScript 暴露挂起函数 |
 
-支持 macOS ARM64、Linux x86-64（glibc）和 Windows x64（MSVC UCRT）。使用 V8 14.6.202.34，配套 Scoop 0.1.0-alpha.6。各平台的工具和构建命令见[构建指南](docs/build.md)。
+支持 macOS ARM64、Linux x86-64（glibc）和 Windows x64（MSVC UCRT）。使用 V8 14.6.202.34，配套 Scoop 0.1.0-alpha.7。各平台的工具和构建命令见[构建指南](docs/build.md)。
 
 > **只执行受信任的脚本。** JavaScript 在应用进程内运行，V8 Sandbox 已关闭。脚本可以调用宿主暴露的能力，长时间运行的脚本也会占用当前线程。
+
+## 从 Registry 安装依赖
+
+使用 `scoop pm search v8 --refresh` 查看两个包，用 `scoop pm info scoop:scoop.v8` 查看版本、作者和目标平台。在 `Cone.toml` 中按需声明直接使用的库。
+
+```toml
+[dependencies]
+"scoop:scoop.v8" = "0.1.1"
+"scoop:scoop.v8.asyncio" = "0.1.1"
+```
 
 ## 运行示例
 

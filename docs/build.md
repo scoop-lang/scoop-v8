@@ -12,7 +12,7 @@
 | Linux x86-64 | `x86_64-unknown-linux-gnu` | glibc、libstdc++、Clang 22、LLVM 22、LLD 22、compiler-rt |
 | Windows x64 | `x86_64-pc-windows-msvc-ucrt` | Visual Studio C++ Build Tools、Windows SDK 10.0.26100.0、LLVM 22 |
 
-使用 Scoop 0.1.0-alpha.6、Python 3.9 或更高版本、`curl` 和 `tar`。Windows 使用 Python 3.13 和安装在 `C:\Program Files\LLVM` 的 LLVM 22.1.8。当前支持的 Windows 目标使用 MSVC ABI 和动态 UCRT。
+使用 Scoop 0.1.0-alpha.7、Python 3.9 或更高版本、`curl` 和 `tar`。Windows 使用 Python 3.13 和安装在 `C:\Program Files\LLVM` 的 LLVM 22.1.8。当前支持的 Windows 目标使用 MSVC ABI 和动态 UCRT。
 
 在 macOS 上用 `xcrun --find clang++` 检查当前选中的 Xcode。在 Ubuntu 26.04 上可用以下命令安装编译依赖。
 
@@ -78,6 +78,6 @@ sco test asyncio --release
 | `scoop/scoop.v8/vVERSION` | 核心库源码和三个目标的独立原生归档 |
 | `scoop/scoop.v8.asyncio/vVERSION` | 协程扩展源码，依赖 Registry 中的 `scoop.v8` |
 
-首次发布时先发布核心库，再发布依赖它的协程扩展。手动运行 Release 并填写标签只生成候选包。推送匹配的标签才会写入 Registry。若同一提交已通过 `main` 的 CI，发布任务复用该测试结果。
+先发布核心库，再发布依赖它的协程扩展。发布时为每个版本写入包详情，随后更新单包索引和 Registry 的搜索目录。手动运行 Release 并填写标签只生成候选包。推送匹配的标签才会写入 Registry。若同一提交已通过 `main` 的 CI，发布任务复用该测试结果。
 
 发布使用仓库变量 `R2_ENDPOINT_URL`、`R2_BUCKET_NAME` 和 Actions 密钥 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`。构建和测试无需这些凭据。
