@@ -52,6 +52,14 @@ struct Entry {
   Global<Module> module;
   Global<Promise> evaluation;
 };
+// 0 loads a canonical name, 1 resolves an entry, 2 resolves an import,
+// 3 checks an attribute (canonical name, key, value).
+using ModuleCallback = int32_t (*)(void *, std::string *, int32_t, Wire *);
+struct ModuleLoader {
+  ModuleCallback call = nullptr;
+  void *context = nullptr;
+  bool active = false;
+};
 struct Rejection {
   Global<Promise> promise;
   Global<Value> reason;
@@ -91,6 +99,7 @@ struct Runtime {
   std::deque<Binding> bindings;
   int64_t nextWaiter = 0;
   std::unordered_map<int64_t, Waiter> waiters;
+  ModuleLoader loader;
   std::unordered_map<std::string, Entry> modules;
   std::deque<Rejection> rejections;
   Inspector *inspector = nullptr;
@@ -216,6 +225,7 @@ struct Scope {
     if (rt.depth == 1)
       isolate->PerformMicrotaskCheckpoint();
   }
+  Failure describe(Local<Message> message);
   Wire error();
   Wire result(MaybeLocal<Value> maybe) {
     Local<Value> value;

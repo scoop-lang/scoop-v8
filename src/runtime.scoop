@@ -299,6 +299,67 @@ public class JsRuntime public constructor() : Closeable {
             }
     }
 
+    /**
+     * Install synchronous module hooks once, before defining or importing modules.
+     * resolve receives the specifier and the referring resource name (None for
+     * entry points). Its nonempty result is the cache key and import.meta.url.
+     * load supplies UTF-8 source on a cache miss. Both run on the owner thread.
+     */
+    public fun setModuleLoader(
+        resolve: (String, String?) -> String,
+        load: (String) -> String
+    ) {
+        setModuleLoaderWithAttributes(resolve, load) { _, _, _ ->
+            throw IllegalArgumentException(Some("Unsupported import attributes"))
+        }
+    }
+
+    /** Validate each (canonical URL, attribute, value) before a static or dynamic import,
+     * including cache hits. Throw to reject an unsupported attribute. */
+    public fun setModuleLoaderWithAttributes(
+        resolve: (String, String?) -> String,
+        load: (String) -> String,
+        validate: (String, String, String) -> Unit
+    ) {
+        val r = address()
+        @Unsafe {
+            val callback = foreignCallback<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>(
+                fun(out: Ptr<Unit>, kind: Int, inputs: Ptr<Wire>): Int {
+                    try {
+                        @Unsafe {
+                            val name = readText(inputs.load(0L))
+                            val reply = when (kind) {
+                                case 0 -> load(name)
+                                case 1 -> resolve(name, None)
+                                case 2 -> resolve(name, Some(readText(inputs.load(1L))))
+
+                                else -> {
+                                    validate(
+                                        name,
+                                        readText(inputs.load(1L)),
+                                        readText(inputs.load(2L))
+                                    )
+                                    ""
+                                }
+                            }
+                            moduleReply(out, reply)
+                        }
+                        return 1
+                    } catch (error: Throwable) {
+                        if (error is Exception)
+                            moduleReply(out, error.message ?: "Module loader failed")
+                        return -1
+                    }
+                }, 0, ForeignCallbackMode.Reusable
+            )
+            if (!nativeSetLoader(r, callback.function, callback.context)) {
+                releaseForeignCallback(callback)
+                throw IllegalStateException(Some("install one loader before using modules"))
+            }
+            callbacks.add(callback)
+        }
+    }
+
     public fun defineModule(name: String, source: String): JsModule {
         val r = address()
         withText(name) { k ->
@@ -317,6 +378,25 @@ public class JsRuntime public constructor() : Closeable {
                 return@withText decode(nativeModule(r, key, Wire(0))).asPromise()
             }
         }
+    }
+
+    /** Evaluate a synchronous module graph and return its namespace. Graphs containing
+     * top-level await are rejected before evaluation. Shares the importModule cache. */
+    public fun importModuleSync(name: String): JsObject {
+        val r = address()
+        return withText(name) { key ->
+            @Unsafe {
+                return@withText decode(nativeModuleSync(r, key)).asObject()
+            }
+        }
+    }
+
+    /** Locate a pending top-level await when the host has no more work. Does not cancel it. */
+    public fun stalledTopLevelAwait(): JsException? {
+        @Unsafe {
+            if (nativeStalledAwait(address())) return Some(failure())
+        }
+        return None
     }
 
     public fun deferred(): JsDeferred {
@@ -340,6 +420,14 @@ public class JsRuntime public constructor() : Closeable {
             return decode(nativePump(address(), limit)).asInt()
         }
     }
+    /** V8 background work such as WebAssembly compilation. Does not count host tasks or pending promises. */
+    public val hasPendingBackgroundTasks: Boolean
+        get() {
+            @Unsafe {
+                return nativeBackground(address())
+            }
+        }
+
     public fun collectGarbage() {
         @Unsafe {
             nativeCollect(address())
@@ -352,6 +440,14 @@ public class JsRuntime public constructor() : Closeable {
             }
         }
     public val inspector: JsInspector get() = JsInspector(this)
+}
+
+private fun moduleReply(out: Ptr<Unit>, text: String) {
+    withText(text) { value ->
+        @Unsafe {
+            nativeModuleReply(out, value)
+        }
+    }
 }
 
 /** A registered source module. Evaluation returns a Promise for the namespace. */

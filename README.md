@@ -109,7 +109,7 @@ fun main() {
 }
 ```
 
-模块由宿主提供源码。`import` 和 `import()` 只查找已登记的模块，不会读取文件或发起网络请求。
+默认情况下，`import` 和 `import()` 只查找已登记的模块。宿主可以用 [`setModuleLoader`](docs/design.md#es-模块) 按需提供源码，或用 `setModuleLoaderWithAttributes` 同时校验导入属性。没有顶层 `await` 的模块图也可以用 `importModuleSync` 同步求值。核心库不会自行访问文件或网络。
 
 ## 文档
 

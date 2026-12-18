@@ -33,6 +33,9 @@ internal fun nativeRun(r: Ptr<Unit>, h: Ptr<Unit>): Wire
 @Extern(name = "s8_pump")
 internal fun nativePump(r: Ptr<Unit>, limit: Int): Wire
 
+@Extern(name = "s8_background")
+internal fun nativeBackground(r: Ptr<Unit>): Boolean
+
 @Extern(name = "s8_collect")
 internal fun nativeCollect(r: Ptr<Unit>): Unit
 
@@ -116,6 +119,22 @@ internal fun nativeUnhandled(r: Ptr<Unit>): Wire
 
 @Extern(name = "s8_module")
 internal fun nativeModule(r: Ptr<Unit>, name: Wire, source: Wire): Wire
+
+@Extern(name = "s8_module_sync")
+internal fun nativeModuleSync(r: Ptr<Unit>, name: Wire): Wire
+
+@Extern(name = "s8_set_loader")
+internal fun nativeSetLoader(
+    r: Ptr<Unit>,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>,
+    context: Ptr<Unit>
+): Boolean
+
+@Extern(name = "s8_module_reply")
+internal fun nativeModuleReply(out: Ptr<Unit>, value: Wire): Unit
+
+@Extern(name = "s8_stalled_await")
+internal fun nativeStalledAwait(r: Ptr<Unit>): Boolean
 
 @Extern(name = "s8_inspect")
 internal fun nativeInspect(r: Ptr<Unit>, json: Wire): Wire

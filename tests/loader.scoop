@@ -1,0 +1,178 @@
+package scoop.v8
+
+import scoop.test.*
+
+@Test
+private class ModuleLoaderTests {
+    @Test
+    fun pendingDependencyLocation() {
+        JsRuntime()
+            .use { js ->
+                js.defineModule("root", "import './pending'")
+                js.defineModule("pending", "const x=1\nawait new Promise(r => globalThis.finish=r)")
+                val entry = js.importModule("root")
+                val diagnostic = js.stalledTopLevelAwait()!!
+                assertEquals("/pending", diagnostic.file)
+                assertEquals(2, diagnostic.line)
+                js.call("finish")
+                assertTrue(entry.state == JsPromiseState.Fulfilled)
+                assertTrue(
+                    when (js.stalledTopLevelAwait()) {
+                        case None -> true
+                        else -> false
+                    }
+                )
+            }
+    }
+
+    @Test
+    fun canonicalKeysAndCycles() {
+        JsRuntime()
+            .use { js ->
+                val loads = ArrayList<String>()
+                js
+                    .setModuleLoader(
+                        { name, base ->
+                            when (name) {
+                                case "main" -> {
+                                    assertTrue(base == None)
+                                    "app:main"
+                                }
+
+                                case "./lib" -> {
+                                    assertEquals("app:main", base!!)
+                                    "app:lib"
+                                }
+
+                                case "./back" -> {
+                                    assertEquals("app:lib", base!!)
+                                    "app:main"
+                                }
+
+                                else -> name
+                            }
+                        },
+                        { key ->
+                            loads.add(key)
+                            when (key) {
+                                case "app:main" ->
+                                    "import {add} from './lib'; export function base(){return 40}; export const value=add(2)"
+                                case "app:lib" ->
+                                    "import {base} from './back'; export function add(n){return base()+n}; export const url=import.meta.url"
+                                else -> throw IllegalArgumentException(Some(key))
+                            }
+                        }
+                    )
+                val main = js.importModule("main").result().asObject()
+                assertEquals(42, main["value"].asInt())
+                val url = js.eval("import('./lib').then(m => m.url)", "app:main").asPromise()
+                assertEquals("app:lib", url.result().asString())
+                assertEquals(42, js.importModule("app:main").result().asObject()["value"].asInt())
+                assertEquals(2L, loads.size)
+                assertEquals("app:main", loads[0])
+                assertEquals("app:lib", loads[1])
+            }
+    }
+
+    @Test
+    fun loaderErrorsAndVirtualOverrides() {
+        JsRuntime()
+            .use { js ->
+                js
+                    .setModuleLoader(
+                        { name, _ ->
+                            if (name == "denied") throw IllegalArgumentException(Some("denied"))
+                            name
+                        },
+                        { name ->
+                            if (name == "empty")
+                                ""
+                            else
+                                throw IllegalArgumentException(Some("missing: " + name))
+                        }
+                    )
+                assertFailsWith<IllegalStateException> {
+                    js.setModuleLoader({ n, _ -> n }, { _ -> "" })
+                }
+                js.defineModule("ok", "import 'empty'; export const x=42")
+                assertEquals(42, js.importModule("ok").result().asObject()["x"].asInt())
+                js.defineModule("bad", "import 'absent'")
+                assertFailsWith<JsException> { js.importModule("bad") }
+                assertFailsWith<JsException> { js.importModule("") }
+                assertEquals(
+                    "denied",
+                    js.eval("import('denied').catch(e=>e.message)").asPromise().result().asString()
+                )
+                assertEquals(
+                    "missing: 雪",
+                    js.eval("import('雪').catch(e=>e.message)").asPromise().result().asString()
+                )
+                assertTrue(
+                    when (js.takeUnhandledRejection()) {
+                        case None -> true
+                        else -> false
+                    }
+                )
+            }
+        JsRuntime()
+            .use { js ->
+                js.defineModule("existing", "")
+                assertFailsWith<IllegalStateException> {
+                    js.setModuleLoader({ n, _ -> n }, { _ -> "" })
+                }
+            }
+    }
+
+    @Test
+    fun synchronousGraphAndRejections() {
+        JsRuntime()
+            .use { js ->
+                js.defineModule("value", "globalThis.runs=(globalThis.runs||0)+1;export const n=42")
+                js.defineModule("async", "globalThis.started=true;await 0")
+                js.defineModule("root", "import './async'")
+                js.defineModule("bad", "throw Error('bad')")
+                assertEquals(42, js.importModuleSync("value")["n"].asInt())
+                assertEquals(42, js.importModule("value").result().asObject()["n"].asInt())
+                assertEquals(1, js.eval("runs").asInt())
+                assertFailsWith<JsException> { js.importModuleSync("root") }
+                assertTrue(js.eval("!globalThis.started").asBoolean())
+                js.importModule("root").result()
+                assertTrue(js.eval("started").asBoolean())
+                assertFailsWith<JsException> { js.importModuleSync("bad") }
+                assertTrue(
+                    when (js.takeUnhandledRejection()) {
+                        case None -> true;
+                        else -> false
+                    }
+                )
+            }
+    }
+
+    @Test
+    fun validateImportAttributesOnCacheHits() {
+        JsRuntime()
+            .use { js ->
+                val checked = ArrayList<String>()
+                js
+                    .setModuleLoaderWithAttributes(
+                        { name, _ -> name },
+                        { _ -> "export default 42" }
+                    ) { url, key, value ->
+                        checked.add(url)
+                        if (key != "type" || value != "json")
+                            throw IllegalArgumentException(Some("unsupported type"))
+                    }
+                js.defineModule("main", "import n from 'data' with {type:'json'}; export default n")
+                assertEquals(42, js.importModuleSync("main")["default"].asInt())
+                val dynamic = js
+                    .eval("import('data',{with:{type:'json'}}).then(m=>m.default)")
+                    .asPromise()
+                assertEquals(42, dynamic.result().asInt())
+                val bad = js
+                    .eval("import('data',{with:{type:'text'}}).catch(e=>e.message)")
+                    .asPromise()
+                assertEquals("unsupported type", bad.result().asString())
+                assertEquals(3L, checked.size)
+            }
+    }
+}

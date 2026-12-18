@@ -100,11 +100,35 @@ fun main() {
 
 `defineModule(name, source)` 将源码登记到当前实例的虚拟模块表。`JsModule.evaluate()` 和 `js.importModule(name)` 都返回 Promise，成功时结果是模块命名空间对象。
 
-静态 `import` 和动态 `import()` 共享同一套解析规则、模块缓存和求值状态。路径以 `/` 为根。`./` 和 `../` 相对导入方解析，裸名称从根解析。模块支持循环引用、`import.meta.url` 和顶层 `await`。宿主负责提供源文本和外部资源，运行环境没有 Node.js 的 `require` 或文件加载器。
+需要同步求值的宿主可以调用 `js.importModuleSync(name)`，直接取得模块命名空间 `JsObject`。它复用异步导入的解析、链接和模块实例。只要模块图中包含顶层 `await`，同步导入就会在求值前抛出 `JsException`。调用方仍可以通过异步导入执行该模块图。
+
+静态 `import` 和动态 `import()` 共享同一套解析规则、模块缓存和求值状态。默认路径以 `/` 为根。`./` 和 `../` 相对导入方解析，裸名称从根解析。模块支持循环引用、`import.meta.url` 和顶层 `await`。宿主负责提供源文本和外部资源，运行环境没有 Node.js 的 `require` 或内置文件加载器。
+
+宿主可以在首次登记或导入模块前调用一次 `js.setModuleLoader(resolve, load)`。两个回调都在当前实例的创建线程上同步执行，不能在回调中递归加载模块。
+
+- `resolve(specifier, referrer)` 返回非空的规范名称。入口和 `defineModule` 的 `referrer` 为 `None`，静态和动态导入会传入引用方的资源名。解析器需要自行处理相对地址。返回值同时用作缓存键、异常中的资源名和 `import.meta.url`。
+- `load(name)` 接收规范名称，返回源码。已经通过 `defineModule` 登记的源码优先，缓存命中时不再调用 `load`。若加载抛出异常，则不缓存该次失败。动态导入的异常会拒绝 `import()` 返回的 Promise。
+
+默认加载器及 `setModuleLoader` 拒绝带属性的导入。需要接受导入属性时，改用 `js.setModuleLoaderWithAttributes(resolve, load, validate)`。静态和动态导入在解析后为每一项属性调用 `validate(name, key, value)`，命中模块缓存时同样校验。宿主可以检查 `with { type: "json" }` 是否指向 JSON 资源，抛出异常即可拒绝导入。属性不参与缓存键，宿主仍需在 `load` 中提供可编译的 ES 模块源码。
+
+例如可以把两个名称映射到同一个内置模块。以下片段在现有的 `JsRuntime` 实例上运行。
+
+```scoop
+js.setModuleLoader(
+    { name, _ -> if (name == "math") "app:math" else name },
+    { name ->
+        if (name != "app:math") throw IllegalArgumentException(Some(name))
+        "export const answer = 42"
+    }
+)
+println(js.importModule("math").result().asObject()["answer"].asInt())
+```
 
 ## Promise 和事件循环
 
 最外层脚本调用结束时会处理微任务。`js.pump(limit)` 非阻塞地执行微任务和已就绪的前台任务，默认最多处理 32 个前台任务。需要等待 WebAssembly 编译等后台工作时，应持续在创建线程上推进前台任务。
+
+`js.hasPendingBackgroundTasks` 查询 V8 报告的后台工作，例如 WebAssembly 编译。它不统计宿主定时器、未完成的 Promise 或所有延迟前台任务。宿主决定退出时，若模块仍在等待，可用 `js.stalledTopLevelAwait()` 取得一处顶层 `await` 的 `JsException` 诊断。无法定位时返回 `None`。查询不会取消求值。
 
 ### 读取和完成 Promise
 

@@ -210,15 +210,19 @@ Local<Value> Runtime::decode(Wire v) {
   }
 }
 
-Wire Scope::error() {
+Failure Scope::describe(Local<Message> message) {
   Failure failure{"JavaScript operation failed", {}, {}};
-  auto message = caught.Message();
   if (!message.IsEmpty()) {
     failure.message = utf8(isolate, message->Get());
     failure.file = utf8(isolate, message->GetScriptResourceName());
     failure.line = message->GetLineNumber(context).FromMaybe(0);
     failure.column = message->GetStartColumn(context).FromMaybe(-1) + 1;
   }
+  return failure;
+}
+
+Wire Scope::error() {
+  auto failure = describe(caught.Message());
   Local<Value> stack;
   if (caught.StackTrace(context).ToLocal(&stack))
     failure.stack = utf8(isolate, stack);
@@ -269,6 +273,11 @@ extern "C" Wire s8_pump(Runtime *r, int32_t limit) {
     scope.checkpoint();
   }
   return number(n);
+}
+
+extern "C" bool s8_background(Runtime *r) {
+  Activation entered(r->isolate);
+  return r->isolate->HasPendingBackgroundTasks();
 }
 
 extern "C" void s8_collect(Runtime *r) {
