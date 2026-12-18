@@ -3,7 +3,7 @@ schema = 1
 [cone]
 group = "scoop"
 name = "scoop.v8"
-version = "0.1.1"
+version = "0.1.2"
 kind = "library"
 description = "在 Scoop 中嵌入 V8，执行 JavaScript 脚本和 ES 模块，注册宿主函数"
 categories = ["base", "javascript"]

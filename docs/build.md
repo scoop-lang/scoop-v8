@@ -13,7 +13,7 @@
 | Linux ARM64 | `aarch64-unknown-linux-gnu` | glibc、libstdc++、Clang 22、LLVM 22、LLD 22、compiler-rt、GN、Ninja |
 | Windows x64 | `x86_64-pc-windows-msvc-ucrt` | Visual Studio C++ Build Tools、Windows SDK 10.0.26100.0、LLVM 22 |
 
-使用 Scoop 0.1.0-alpha.7、Python 3.9 或更高版本、`curl` 和 `tar`。Windows 使用 Python 3.13 和安装在 `C:\Program Files\LLVM` 的 LLVM 22.1.8。当前支持的 Windows 目标使用 MSVC ABI 和动态 UCRT。
+使用 Scoop 0.1.0-alpha.8、Python 3.9 或更高版本、`curl` 和 `tar`。Windows 使用 Python 3.13 和安装在 `C:\Program Files\LLVM` 的 LLVM 22.1.8。当前支持的 Windows 目标使用 MSVC ABI 和动态 UCRT。
 
 在 macOS 上用 `xcrun --find clang++` 检查当前选中的 Xcode。在 Ubuntu 26.04 上可用以下命令安装编译依赖。
 
