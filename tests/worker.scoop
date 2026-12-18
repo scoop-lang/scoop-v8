@@ -1,0 +1,30 @@
+package scoop.v8
+
+import scoop.test.*
+
+@Test
+private class WorkerBridgeTests {
+    @Test
+    fun isolateSnapshots() {
+        JsRuntime()
+            .use { js ->
+                js.installValueCodec()
+                assertEquals(
+                    42,
+                    js
+                        .eval(
+                            "const x = { n: 42n }; x.x = x; const y = __scoopDeserialize(__scoopSerialize(x)); Number(y.x.n)"
+                        )
+                        .asInt()
+                )
+                assertFailsWith<JsException> { js.eval("__scoopSerialize(()=>1)") }
+                assertEquals(7, js.eval("__scoopContinuation(7); __scoopContinuation()").asInt())
+            }
+    }
+
+    @Test
+    fun expiredInterruptKey() {
+        val id = JsRuntime().use { js -> js.interruptKey() }
+        assertFalse(interruptJs(id))
+    }
+}

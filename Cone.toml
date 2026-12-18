@@ -16,6 +16,7 @@ readme = "README.md"
 supported-targets = [
     "aarch64-apple-darwin",
     "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
     "x86_64-pc-windows-msvc-ucrt",
 ]
 
@@ -42,6 +43,7 @@ kind = "static"
 [native.libraries.files]
 aarch64-apple-darwin = "native/aarch64-apple-darwin/libscoop_v8.a"
 x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libscoop_v8.a"
+aarch64-unknown-linux-gnu = "native/aarch64-unknown-linux-gnu/libscoop_v8.a"
 x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/scoop_v8.lib"
 
 [[native.libraries]]
@@ -50,6 +52,7 @@ kind = "static"
 [native.libraries.files]
 aarch64-apple-darwin = "native/aarch64-apple-darwin/libv8_monolith.a"
 x86_64-unknown-linux-gnu = "native/x86_64-unknown-linux-gnu/libv8_monolith.a"
+aarch64-unknown-linux-gnu = "native/aarch64-unknown-linux-gnu/libv8_monolith.a"
 x86_64-pc-windows-msvc-ucrt = "native/x86_64-pc-windows-msvc-ucrt/v8_monolith.lib"
 
 [[native.libraries]]

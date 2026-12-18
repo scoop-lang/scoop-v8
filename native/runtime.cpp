@@ -1,4 +1,5 @@
 #include "engine.hpp"
+#include <mutex>
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -92,10 +93,38 @@ extern "C" Runtime *s8_open() {
   return r;
 }
 
+// A ticket never contains a native address. Revocation and termination share
+// the same lock so a late cancellation cannot touch an already disposed isolate.
+static std::mutex interruptLock;
+static int64_t nextKey = 0;
+static std::unordered_map<int64_t, Isolate *> interrupts;
+
+extern "C" int64_t s8_interrupt_key(Runtime *r) {
+  std::lock_guard guard(interruptLock);
+  if (!r->interruptKey) {
+    r->interruptKey = ++nextKey;
+    interrupts.emplace(r->interruptKey, r->isolate);
+  }
+  return r->interruptKey;
+}
+
+extern "C" bool s8_interrupt(int64_t key) {
+  std::lock_guard guard(interruptLock);
+  auto found = interrupts.find(key);
+  if (found == interrupts.end())
+    return false;
+  found->second->TerminateExecution();
+  return true;
+}
+
 extern "C" bool s8_close(Runtime *r) {
   if (r->depth || !r->waiters.empty() ||
       (r->resident && Isolate::TryGetCurrent() != r->isolate))
     return false;
+  if (r->interruptKey) {
+    std::lock_guard guard(interruptLock);
+    interrupts.erase(r->interruptKey);
+  }
   auto *i = r->isolate;
   {
     Activation entered(i);
@@ -222,6 +251,11 @@ Failure Scope::describe(Local<Message> message) {
 }
 
 Wire Scope::error() {
+  if (caught.HasTerminated()) {
+    isolate->CancelTerminateExecution();
+    caught.Reset();
+    return rt.fail("JavaScript execution terminated");
+  }
   auto failure = describe(caught.Message());
   Local<Value> stack;
   if (caught.StackTrace(context).ToLocal(&stack))

@@ -22,7 +22,7 @@ def main():
     host = platform.system()
     target = TARGETS.get((host, platform.machine().lower()))
     if not target:
-        parser.error("requires macOS arm64, Linux x64 or Windows x64")
+        parser.error("requires macOS arm64, Linux x64/arm64 or Windows x64")
     if not (ENGINE / "defines.rsp").is_file():
         parser.error("run scripts/build_v8.py first")
 

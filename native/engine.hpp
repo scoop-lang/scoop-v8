@@ -92,6 +92,7 @@ struct Runtime {
   Global<Context> context;
   std::shared_ptr<Mailbox> mailbox = std::make_shared<Mailbox>();
   Handle *head = nullptr;
+  int64_t interruptKey = 0;
   int64_t live = 0;
   int depth = 0;
   bool resident = false;

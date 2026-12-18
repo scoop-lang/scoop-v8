@@ -10,6 +10,10 @@
 
 使用 `use` 或 `try/finally` 管理生命周期。调用尚未返回或仍有协程等待 Promise 时，`close()` 会抛出 `IllegalStateException`。关闭运行环境前，请先结束关联的协程和回调。
 
+需要从其他线程取消执行时，在创建线程取得 `js.interruptKey()`，将返回的整数交给发起取消的线程。调用 `interruptJs(key)` 会请求 V8 停止脚本。运行时关闭会注销这个编号，之后调用返回 `false`。宿主仍需在创建线程清理事件循环和资源。
+
+`js.installValueCodec()` 在当前上下文安装 `__scoopSerialize`、`__scoopDeserialize` 和 `__scoopContinuation`。前两个函数用 V8 的序列化格式在值与 Uint8Array 之间转换，支持循环引用、BigInt 和类型化数组。跨线程时先复制字节，每个实例自行反序列化。第三个函数用于保存随 Promise 传递的上下文，传入新值时返回原先的值。宿主可在初始化后保存函数引用并删除全局入口。
+
 V8 按当前线程的实际栈边界限制 JavaScript 递归深度。深递归会触发可捕获的 `RangeError`。宿主可以通过 `ThreadAttributes(stackSize = 8388608L)` 为工作线程预留 8 MiB 栈空间，详见[工作线程示例](https://github.com/scoop-lang/scoop-v8/blob/main/examples/hello/src/main.scoop)。
 
 ## 执行脚本和调用函数

@@ -20,6 +20,7 @@ ENGINE = BUILD / "engine"
 NOTICES = "THIRD_PARTY_NOTICES.txt"
 TARGETS = {
     ("Darwin", "arm64"): "aarch64-apple-darwin",
+    ("Linux", "aarch64"): "aarch64-unknown-linux-gnu",
     ("Linux", "x86_64"): "x86_64-unknown-linux-gnu",
     ("Windows", "amd64"): "x86_64-pc-windows-msvc-ucrt",
 }
@@ -62,9 +63,11 @@ def download(url, archive):
 
 def install_tools(deps):
     """Use the GN and Ninja revisions selected by this V8 release."""
-    host = {"Darwin": "mac-arm64", "Windows": "windows-amd64", "Linux": "linux-amd64"}[
-        platform.system()
-    ]
+    host = {
+        "Darwin": "mac-arm64",
+        "Windows": "windows-amd64",
+        "Linux": "linux-arm64" if platform.machine() == "aarch64" else "linux-amd64",
+    }[platform.system()]
     tools = BUILD / "tools"
     tools.mkdir(exist_ok=True)
     for name, package in [("gn", "gn/gn"), ("ninja", "infra/3pp/tools/ninja")]:
@@ -105,7 +108,8 @@ def configure():
         config += 'target_cpu = "arm64"\nuse_lld = false\n'
     elif host == "Linux":
         clang = linux_clang()
-        config += 'target_cpu = "x64"\nuse_lld = true\nuse_sysroot = false\nuse_glib = false\n'
+        cpu = "arm64" if platform.machine() == "aarch64" else "x64"
+        config += f'target_cpu = "{cpu}"\nuse_lld = true\nuse_sysroot = false\nuse_glib = false\n'
     else:
         clang = windows_clang()
         config += 'target_cpu = "x64"\nuse_lld = true\n'
@@ -141,7 +145,7 @@ def linux_clang():
     version = Path(output(clang, "-print-resource-dir")).name
     alias = (
         prefix
-        / f"lib/clang/{version}/lib/x86_64-unknown-linux-gnu/libclang_rt.builtins.a"
+        / f"lib/clang/{version}/lib/{platform.machine()}-unknown-linux-gnu/libclang_rt.builtins.a"
     )
     if not runtime.is_file():
         raise SystemExit(f"missing compiler-rt: {runtime}")
@@ -260,7 +264,7 @@ def main():
     )
     args = parser.parse_args()
     if (platform.system(), platform.machine().lower()) not in TARGETS:
-        parser.error("requires macOS arm64, Linux x64 or Windows x64")
+        parser.error("requires macOS arm64, Linux x64/arm64 or Windows x64")
     BUILD.mkdir(exist_ok=True)
     archive = BUILD / f"v8-{VERSION}.tar.gz"
     download(f"https://codeload.github.com/v8/v8/tar.gz/refs/tags/{VERSION}", archive)

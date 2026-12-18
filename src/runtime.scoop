@@ -16,6 +16,13 @@ private fun openRuntime(): Ptr<Unit> {
     }
 }
 
+/** Request V8 execution termination from any thread. Closed tickets are inert. */
+public fun interruptJs(key: Long): Boolean {
+    @Unsafe {
+        return nativeInterrupt(key)
+    }
+}
+
 /** A single isolate and context. Use and close it on the creating thread. */
 public class JsRuntime public constructor() : Closeable {
     private val owner = currentThreadId()
@@ -23,6 +30,21 @@ public class JsRuntime public constructor() : Closeable {
         ForeignCallback<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>
     >()
     private var raw: Ptr<Unit>? = Some(openRuntime())
+
+    /** Obtain a revocable ticket on the owner thread for use with interruptJs. */
+    public fun interruptKey(): Long {
+        @Unsafe {
+            return nativeInterruptKey(address())
+        }
+    }
+
+    /** Install __scoopSerialize and __scoopDeserialize for V8 value snapshots. */
+    public fun installValueCodec() {
+        @Unsafe {
+            if (!nativeCodec(address()))
+                throw IllegalStateException(Some("Cannot install V8 codec"))
+        }
+    }
 
     internal fun checkThread() {
         if (owner != currentThreadId())

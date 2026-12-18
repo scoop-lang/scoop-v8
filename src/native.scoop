@@ -158,3 +158,12 @@ internal fun nativeTransfer(
     size: Long,
     write: Boolean
 ): Boolean
+
+@Extern(name = "s8_interrupt_key")
+internal fun nativeInterruptKey(runtime: Ptr<Unit>): Long
+
+@Extern(name = "s8_interrupt")
+internal fun nativeInterrupt(key: Long): Boolean
+
+@Extern(name = "s8_codec")
+internal fun nativeCodec(runtime: Ptr<Unit>): Boolean

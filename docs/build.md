@@ -4,12 +4,13 @@
 
 ## 平台与工具
 
-在目标平台的原生环境中构建。三个目标使用相同版本的 V8，分别链接各系统的 C++ 标准库。
+在目标平台的原生环境中构建。四个目标使用相同版本的 V8，分别链接各系统的 C++ 标准库。
 
 | 平台 | Scoop 目标 | 构建工具 |
 | --- | --- | --- |
 | macOS ARM64 | `aarch64-apple-darwin` | 完整 Xcode，含 Apple Clang 和 `libtool` |
 | Linux x86-64 | `x86_64-unknown-linux-gnu` | glibc、libstdc++、Clang 22、LLVM 22、LLD 22、compiler-rt |
+| Linux ARM64 | `aarch64-unknown-linux-gnu` | glibc、libstdc++、Clang 22、LLVM 22、LLD 22、compiler-rt、GN、Ninja |
 | Windows x64 | `x86_64-pc-windows-msvc-ucrt` | Visual Studio C++ Build Tools、Windows SDK 10.0.26100.0、LLVM 22 |
 
 使用 Scoop 0.1.0-alpha.7、Python 3.9 或更高版本、`curl` 和 `tar`。Windows 使用 Python 3.13 和安装在 `C:\Program Files\LLVM` 的 LLVM 22.1.8。当前支持的 Windows 目标使用 MSVC ABI 和动态 UCRT。
@@ -18,12 +19,12 @@
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y build-essential clang-22 llvm-22 lld-22 libclang-rt-22-dev patchelf
+sudo apt-get install -y build-essential clang-22 llvm-22 lld-22 libclang-rt-22-dev patchelf generate-ninja ninja-build
 ```
 
 ## 从源码构建
 
-在 [scoop-v8 源码仓库](https://github.com/scoop-lang/scoop-v8)的根目录运行命令。首次构建会下载 V8、固定提交的依赖源码，以及 V8 的 `DEPS` 指定的 GN 和 Ninja。下载遵循当前环境的 `https_proxy`。`-j` 控制并行编译任务数，可根据内存和 CPU 调整。
+在 [scoop-v8 源码仓库](https://github.com/scoop-lang/scoop-v8)的根目录运行命令。首次构建会下载 V8、固定提交的依赖源码，指定 `--pinned-tools` 时还会下载 V8 的 `DEPS` 指定的 GN 和 Ninja。下载遵循当前环境的 `https_proxy`。`-j` 控制并行编译任务数，可根据内存和 CPU 调整。
 
 ### macOS 和 Linux
 
@@ -34,6 +35,8 @@ scoop run examples/hello --release
 scoop test . --release
 scoop test asyncio --release
 ```
+
+Linux ARM64 在 Ubuntu 26.04 使用系统的 `gn` 和 `ninja`，第一步运行 `python3 scripts/build_v8.py -j 4`。原生编译会设置 `target_cpu="arm64"`。运行 `asyncio` 的测试需要内核和容器策略允许 io_uring。
 
 ### Windows
 
@@ -69,13 +72,13 @@ sco test asyncio --release
 
 ## CI 与 Registry
 
-[CI](https://github.com/scoop-lang/scoop-v8/blob/main/.github/workflows/ci.yml) 在拉取请求和 `main` 分支推送时运行。三个宿主使用同一版本的 Scoop，分别构建原生库，运行两个 Cone 的测试和示例。CI 缓存 V8 引擎，每次从当前源码编译桥接层。打包任务汇集各平台产物，用 `scoop-pm` 生成 Registry 候选包。
+[CI](https://github.com/scoop-lang/scoop-v8/blob/main/.github/workflows/ci.yml) 在拉取请求和 `main` 分支推送时运行。四个宿主使用同一版本的 Scoop，分别构建原生库，运行两个 Cone 的测试和示例。CI 缓存 V8 引擎，每次从当前源码编译桥接层。打包任务汇集各平台产物，用 `scoop-pm` 生成 Registry 候选包。
 
 [Release](https://github.com/scoop-lang/scoop-v8/blob/main/.github/workflows/release.yml) 按 Cone 分别发布。标签中的版本号对应各自 `Cone.toml` 的 `version` 字段。
 
 | 标签格式 | 发布内容 |
 | --- | --- |
-| `scoop/scoop.v8/vVERSION` | 核心库源码和三个目标的独立原生归档 |
+| `scoop/scoop.v8/vVERSION` | 核心库源码和四个目标的独立原生归档 |
 | `scoop/scoop.v8.asyncio/vVERSION` | 协程扩展源码，依赖 Registry 中的 `scoop.v8` |
 
 先发布核心库，再发布依赖它的协程扩展。发布时为每个版本写入包详情，随后更新单包索引和 Registry 的搜索目录。手动运行 Release 并填写标签只生成候选包。推送匹配的标签才会写入 Registry。若同一提交已通过 `main` 的 CI，发布任务复用该测试结果。

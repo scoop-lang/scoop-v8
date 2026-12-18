@@ -36,6 +36,8 @@ jobs:
         include:
           - runner: ubuntu-26.04
             target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-26.04-arm
+            target: aarch64-unknown-linux-gnu
           - runner: xcode-27
             target: aarch64-apple-darwin
           - runner: windows-2025
@@ -71,7 +73,7 @@ jobs:
         name: Install Clang and the GNU C++ runtime
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang-22 llvm-22 lld-22 libclang-rt-22-dev patchelf
+          sudo apt-get install -y build-essential clang-22 llvm-22 lld-22 libclang-rt-22-dev patchelf generate-ninja ninja-build
       - name: Restore the V8 archive, public headers and ABI flags
         id: engine
         uses: actions/cache/restore@v6
@@ -79,8 +81,13 @@ jobs:
           path: .build/engine
           key: v8-${{ matrix.runner }}-${{ hashFiles('scripts/build_v8.py', 'scripts/release.gn') }}
       - if: steps.engine.outputs.cache-hit != 'true'
-        name: Build V8 with its pinned GN and Ninja
-        run: python scripts/build_v8.py --pinned-tools -j 4
+        name: Build V8
+        run: |
+          if [[ "$TARGET" == aarch64-unknown-linux-gnu ]]; then
+            python scripts/build_v8.py -j 4
+          else
+            python scripts/build_v8.py --pinned-tools -j 4
+          fi
       - if: steps.engine.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
@@ -105,7 +112,7 @@ jobs:
         run: |
           mkdir -p dist
           cp -R "native/$TARGET" dist/
-          if [[ "$RUNNER_OS" == Linux ]]; then
+          if [[ "$TARGET" == x86_64-unknown-linux-gnu ]]; then
             cp native/THIRD_PARTY_NOTICES.txt dist/
           fi
       - uses: actions/upload-artifact@v7
