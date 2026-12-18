@@ -96,6 +96,15 @@ jobs:
       - name: Build the C++ bridge
         run: python scripts/build_bridge.py
       - if: ${{ !inputs.skip-tests }}
+        name: Export embedder headers and ABI flags
+        run: python scripts/export_sdk.py target/v8-sdk
+      - if: ${{ !inputs.skip-tests }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: v8-sdk-${{ matrix.target }}
+          path: target/v8-sdk/
+          if-no-files-found: error
+      - if: ${{ !inputs.skip-tests }}
         uses: scoop-lang/scoop-base-cones/.github/actions/install-scoop@9ddb93a89a7f2fc5e68e9ccea2ea31814faa126558678575b55948f92e71fcdb
         with:
           version: ${{ needs.scoop.outputs.version }}

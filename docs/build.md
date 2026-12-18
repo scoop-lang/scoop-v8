@@ -64,6 +64,16 @@ sco test asyncio --release
 
 `build_bridge.py` 使用同一组头文件和 ABI 宏编译桥接层。产物位于 `native/<目标>/`。macOS 和 Linux 生成 `libscoop_v8.a` 与 `libv8_monolith.a`，Windows 生成 `scoop_v8.lib` 与 `v8_monolith.lib`。引擎包含启动快照和 ICU 数据。随应用分发二进制时，请保留 `native/THIRD_PARTY_NOTICES.txt` 中的第三方许可声明。单文件应用可以使用 `v8ThirdPartyNotices()` 读取包中内嵌的声明。
 
+### 为宿主的 C++ 扩展导出 SDK
+
+需要直接操作 V8 句柄的宿主可以复用 CI 的 `v8-sdk-<目标>` 产物。也可以在构建引擎后执行以下命令，输出目录应为新目录。
+
+```sh
+python3 scripts/export_sdk.py target/v8-sdk
+```
+
+SDK 包含公开头文件、生成的 Inspector 头文件、`defines.rsp`、许可文本和标明 V8 版本与目标的 `sdk.json`。编译宿主的 C++ 代码时传入 `-isystem target/v8-sdk/include @target/v8-sdk/defines.rsp`，确保版本、架构和 ABI 宏与应用使用的 `scoop.v8` 一致。应用仍由 Cone 提供唯一的 V8 静态库。SDK 只在编译时使用。
+
 ## 在应用中引用
 
 从源码使用时，按[应用依赖示例](../README.md#在应用中使用)将路径指向本地构建目录。使用 Registry 已发布的版本时，在 `Cone.toml` 中将路径依赖替换为对应版本号。Scoop PM 按目标获取原生归档，应用无需自行编译 V8。
