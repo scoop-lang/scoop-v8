@@ -62,7 +62,7 @@ sco test asyncio --release
 
 `build_v8.py` 使用 [GN 配置](https://github.com/scoop-lang/scoop-v8/blob/main/scripts/release.gn)生成 `v8_monolith`，并将静态库、公开头文件、Inspector 生成的头文件、ABI 宏和许可文本保存在 `.build/engine/`。省略 `--pinned-tools` 时使用 `PATH` 上的 GN 和 Ninja。
 
-`build_bridge.py` 使用同一组头文件和 ABI 宏编译桥接层。产物位于 `native/<目标>/`。macOS 和 Linux 生成 `libscoop_v8.a` 与 `libv8_monolith.a`，Windows 生成 `scoop_v8.lib` 与 `v8_monolith.lib`。引擎包含启动快照和 ICU 数据。随应用分发二进制时，请保留 `native/THIRD_PARTY_NOTICES.txt` 中的第三方许可声明。
+`build_bridge.py` 使用同一组头文件和 ABI 宏编译桥接层。产物位于 `native/<目标>/`。macOS 和 Linux 生成 `libscoop_v8.a` 与 `libv8_monolith.a`，Windows 生成 `scoop_v8.lib` 与 `v8_monolith.lib`。引擎包含启动快照和 ICU 数据。随应用分发二进制时，请保留 `native/THIRD_PARTY_NOTICES.txt` 中的第三方许可声明。单文件应用可以使用 `v8ThirdPartyNotices()` 读取包中内嵌的声明。
 
 ## 在应用中引用
 

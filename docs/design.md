@@ -144,6 +144,8 @@ println(js.importModule("math").result().asObject()["answer"].asInt())
 
 在创建线程的 `eventLoop().run` 中使用 `promise.await()` 或 `js.evalAsync(...)`。`evalAsync` 对普通值直接返回，遇到 Promise 时挂起等待。`registerAsyncFunction` 将挂起函数绑定到给定协程作用域，调用时向 JavaScript 返回 Promise。参见[异步示例](../README.md#等待-promise)。
 
+如果宿主已经统一调用 `js.pump()`，可用 `promise.await(pump = false)` 等待结果，避免为每个请求或流数据块启动额外的轮询协程。宿主仍须在所属事件循环上驱动 V8 前台任务。
+
 已有事件循环的宿主可以用 `waitForSettlement()` 挂起等待，在同一线程的事件循环中调用 `pump()` 推进任务，恢复后调用 `result()` 读取结果。取消等待会注销对应的回调，JavaScript 仍可继续完成该操作。
 
 ## Inspector

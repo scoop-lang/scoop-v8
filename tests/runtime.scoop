@@ -32,6 +32,13 @@ private fun checkWorker() {
 @Test
 private class RuntimeTests {
     @Test
+    fun embeddedNotices() {
+        val notices = v8ThirdPartyNotices()
+        assertTrue(notices.contains(" / LICENSE ---"))
+        assertTrue(notices.contains("This license applies to all parts of V8"))
+    }
+
+    @Test
     fun primitivesAndScripts() {
         JsRuntime()
             .use { js ->

@@ -43,10 +43,12 @@ private class AsyncTests {
                             .asPromise()
                         val a = async { promise.await().asInt() }
                         val b = async { promise.await().asInt() }
+                        val c = async { promise.await(pump = false).asInt() }
                         currentEventLoop().sleep(Duration.milliseconds(3L))
                         js.eval("done(42)")
                         assertEquals(42, a.await())
                         assertEquals(42, b.await())
+                        assertEquals(42, c.await())
                         promise.close()
                         assertTrue(
                             js

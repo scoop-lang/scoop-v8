@@ -1,6 +1,10 @@
 package scoop.v8
 
+import scoop.compiler.includeStr
 import scoop.platform.concurrent.currentThreadId
+
+/** Return the license notices shipped with this build of V8. */
+public fun v8ThirdPartyNotices(): String = includeStr("../native/THIRD_PARTY_NOTICES.txt")
 
 public class JsException internal constructor(
     message: String,

@@ -5,7 +5,14 @@ import scoop.time.Duration
 import scoop.v8.*
 
 /** Await on the owning single-threaded event loop. Cancellation stops this wait only. */
-public suspend fun JsPromise.await(): JsValue {
+public suspend fun JsPromise.await(): JsValue = await(pump = true)
+
+/** Pass pump = false when the host already drives the V8 foreground queue. */
+public suspend fun JsPromise.await(pump: Boolean): JsValue {
+    if (!pump) {
+        waitForSettlement()
+        return result()
+    }
     ensureActive()
     if (state != JsPromiseState.Pending) return result()
     val loop = currentEventLoop()
