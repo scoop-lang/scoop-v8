@@ -50,6 +50,14 @@ public class JsRuntime public constructor() : Closeable {
         }
     }
 
+    /** Install __scoopEncodeUtf8(string) and __scoopDecodeUtf8(Uint8Array). */
+    public fun installUtf8Codec() {
+        @Unsafe {
+            if (!nativeUtf8Codec(address()))
+                throw IllegalStateException(Some("Cannot install V8 UTF-8 codec"))
+        }
+    }
+
     internal fun checkThread() {
         if (owner != currentThreadId())
             throw IllegalStateException(Some("JsRuntime used on the wrong thread"))

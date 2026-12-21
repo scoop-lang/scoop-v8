@@ -17,8 +17,8 @@
 
 ```toml
 [dependencies]
-"scoop:scoop.v8" = "0.1.2"
-"scoop:scoop.v8.asyncio" = "0.1.2"
+"scoop:scoop.v8" = "0.1.3"
+"scoop:scoop.v8.asyncio" = "0.1.3"
 ```
 
 ## 运行示例
@@ -65,6 +65,15 @@ fun main() {
 在应用目录执行 `scoop run . --release`，Windows 上使用 `sco run . --release`。
 
 `JsRuntime` 保存脚本定义的全局变量、函数和模块。所有操作都在创建它的线程上执行。`use` 在正常返回和抛出异常时都会关闭运行环境。
+
+## 在 JavaScript 内转换 UTF-8
+
+调用 `js.installUtf8Codec()` 后，当前上下文可以使用以下两个函数。转换直接读写 V8 的字符串和字节缓冲区，每次调用无需创建持久的 Scoop 句柄。
+
+- `__scoopEncodeUtf8(text)` 接受字符串，返回新的 `Uint8Array`。未配对的代理码元会替换为 U+FFFD。
+- `__scoopDecodeUtf8(bytes)` 仅读取 `Uint8Array` 视图覆盖的字节。它保留 BOM，把无效序列替换为 U+FFFD。共享缓冲区会先复制，输入长度上限为 V8 的最大字符串长度（按字节检查）。
+
+这两个函数按完整输入转换。流式分段、严格校验和 BOM 策略由宿主的 Web API 层处理。
 
 ## 选择回调接口
 

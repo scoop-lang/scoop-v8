@@ -52,14 +52,8 @@ static void continuation(const FunctionCallbackInfo<Value> &args) {
 
 extern "C" bool s8_codec(Runtime *r) {
   Scope scope(*r);
-  auto ctx = scope.context;
-  auto set = [&](const char *name, FunctionCallback handler) {
-    Local<Function> fn;
-    return Function::New(ctx, handler).ToLocal(&fn) &&
-           ctx->Global()->CreateDataProperty(ctx, str(scope.isolate, name), fn)
-               .FromMaybe(false);
-  };
-  return set("__scoopContinuation", continuation) &&
-         set("__scoopSerialize", serialize) && set("__scoopDeserialize", deserialize);
+  return scope.install("__scoopContinuation", continuation) &&
+         scope.install("__scoopSerialize", serialize) &&
+         scope.install("__scoopDeserialize", deserialize);
 }
 } // namespace s8
