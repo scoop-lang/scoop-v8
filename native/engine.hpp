@@ -226,6 +226,12 @@ struct Scope {
     if (rt.depth == 1)
       isolate->PerformMicrotaskCheckpoint();
   }
+  bool install(const char *name, FunctionCallback handler) {
+    Local<Function> fn;
+    return Function::New(context, handler).ToLocal(&fn) &&
+           context->Global()->CreateDataProperty(context, str(isolate, name), fn)
+               .FromMaybe(false);
+  }
   Failure describe(Local<Message> message);
   Wire error();
   Wire result(MaybeLocal<Value> maybe) {

@@ -167,3 +167,6 @@ internal fun nativeInterrupt(key: Long): Boolean
 
 @Extern(name = "s8_codec")
 internal fun nativeCodec(runtime: Ptr<Unit>): Boolean
+
+@Extern(name = "s8_utf8_codec")
+internal fun nativeUtf8Codec(runtime: Ptr<Unit>): Boolean
