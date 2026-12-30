@@ -10,24 +10,31 @@ private const val workload: String = includeStr("../loops.js")
 @CLayout
 private struct Slot(val tag: Int, val length: Int, val value: Double, val pointer: Ptr<Unit>?)
 
+private typealias Callback = FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int !{}>
+
 @Extern(name = "probe_install")
 private fun install(
     mode: Int,
-    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>,
+    callback: Callback,
     context: Ptr<Unit>
-): Boolean
+): Boolean !{}
 
 @Extern(name = "probe_disable_fast_api")
-private fun disableFastApi(): Unit
+private fun disableFastApi(): Unit !{}
 
 @Extern(name = "probe_loop")
 private fun loop(
     n: Int,
     native: Boolean,
     fraction: Boolean,
-    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>,
+    callback: Callback,
     context: Ptr<Unit>
-): Int
+): Int !{}
+
+private fun selectCallback(useStatic: Boolean, direct: Callback, managed: Callback): Callback {
+    if (useStatic) return direct
+    return managed
+}
 
 @NoGC
 private fun add(a: Double, b: Double): Double = a + b
@@ -91,14 +98,14 @@ fun main(args: Array<String>) {
     val name = args[1L]
     val workloadName = if (args.size > 2L) args[2L] else "fromHost"
     val profile = args.size > 3L && args[3L] == "profile"
-    val cb = foreignCallback<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int>(
+    val cb = foreignCallback<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int !{}>(
         { _: Ptr<Unit>?, count: Int, slots: Ptr<Slot> -> sum(count, slots) }, 0,
         ForeignCallbackMode.Reusable
     )
     try {
         if (name == "loop_c" || name == "loop_static" || name == "loop_managed") {
-            val staticTarget: FunPtr<(Ptr<Unit>, Ptr<Unit>?, Int, Ptr<Slot>) -> Int> = ::direct
-            val ptr = if (name == "loop_static") staticTarget else cb.function
+            val staticTarget: Callback = ::direct
+            val ptr = selectCallback(name == "loop_static", staticTarget, cb.function)
             record(name, profile) { n ->
                 @Unsafe {
                     return@record loop(
