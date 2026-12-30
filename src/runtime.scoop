@@ -219,7 +219,7 @@ public class JsRuntime public constructor() : Closeable {
     @Unsafe
     public fun registerStaticNumberFunction(
         name: String,
-        callback: FunPtr<(Double, Double) -> Double>
+        callback: FunPtr<(Double, Double) -> Double !{}>
     ) {
         val r = address()
         withText(name) { key ->

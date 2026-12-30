@@ -7,7 +7,7 @@
 | `scoop.v8` | 脚本、模块、对象、二进制数据、宿主回调、Promise 和 Inspector |
 | `scoop.v8.asyncio` | 在 `scoop.asyncio` 事件循环中等待 Promise，向 JavaScript 暴露挂起函数 |
 
-支持 macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）。使用 V8 14.6.202.34，配套 Scoop 0.1.0-alpha.8。各平台的工具和构建命令见[构建指南](docs/build.md)。
+支持 macOS ARM64、Linux x86-64 / ARM64（glibc）和 Windows x64（MSVC UCRT）。使用 V8 14.6.202.34，配套 Scoop 0.2.0-alpha.1。各平台的工具和构建命令见[构建指南](docs/build.md)。
 
 > **只执行受信任的脚本。** JavaScript 在应用进程内运行，V8 Sandbox 已关闭。脚本可以调用宿主暴露的能力，长时间运行的脚本也会占用当前线程。
 
@@ -17,8 +17,8 @@
 
 ```toml
 [dependencies]
-"scoop:scoop.v8" = "0.1.3"
-"scoop:scoop.v8.asyncio" = "0.1.3"
+"scoop:scoop.v8" = "0.2.0"
+"scoop:scoop.v8.asyncio" = "0.2.0"
 ```
 
 ## 运行示例
@@ -38,7 +38,7 @@ Windows 使用 `sco run examples/hello --release`。示例在一个栈大小为 
 ```toml
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.platform" = "0.1.1"
+"scoop:scoop.platform" = "0.2.0"
 "scoop:scoop.v8" = { path = "../scoop-v8" }
 ```
 
@@ -91,7 +91,7 @@ fun main() {
 在同一个 `[dependencies]` 表中添加以下依赖。
 
 ```toml
-"scoop:scoop.asyncio" = "0.1.2"
+"scoop:scoop.asyncio" = "0.2.0"
 "scoop:scoop.v8.asyncio" = { path = "../scoop-v8/asyncio" }
 ```
 

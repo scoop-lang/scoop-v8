@@ -10,64 +10,64 @@ internal struct Wire(
 )
 
 @Extern(name = "s8_open")
-internal fun nativeOpen(): Ptr<Unit>?
+internal fun nativeOpen(): Ptr<Unit>? !{}
 
 @Extern(name = "s8_close")
-internal fun nativeClose(r: Ptr<Unit>): Boolean
+internal fun nativeClose(r: Ptr<Unit>): Boolean !{}
 
 @Extern(name = "s8_live")
-internal fun nativeLive(r: Ptr<Unit>): Long
+internal fun nativeLive(r: Ptr<Unit>): Long !{}
 
 @Extern(name = "s8_release")
-internal fun nativeRelease(h: Ptr<Unit>): Unit
+internal fun nativeRelease(h: Ptr<Unit>): Unit !{}
 
 @Extern(name = "s8_error")
-internal fun nativeError(r: Ptr<Unit>, field: Int): Wire
+internal fun nativeError(r: Ptr<Unit>, field: Int): Wire !{}
 
 @Extern(name = "s8_script")
-internal fun nativeScript(r: Ptr<Unit>, source: Wire, file: Wire, compile: Boolean): Wire
+internal fun nativeScript(r: Ptr<Unit>, source: Wire, file: Wire, compile: Boolean): Wire !{}
 
 @Extern(name = "s8_run")
-internal fun nativeRun(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+internal fun nativeRun(r: Ptr<Unit>, h: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_pump")
-internal fun nativePump(r: Ptr<Unit>, limit: Int): Wire
+internal fun nativePump(r: Ptr<Unit>, limit: Int): Wire !{}
 
 @Extern(name = "s8_background")
-internal fun nativeBackground(r: Ptr<Unit>): Boolean
+internal fun nativeBackground(r: Ptr<Unit>): Boolean !{}
 
 @Extern(name = "s8_collect")
-internal fun nativeCollect(r: Ptr<Unit>): Unit
+internal fun nativeCollect(r: Ptr<Unit>): Unit !{}
 
 @Extern(name = "s8_object")
-internal fun nativeObject(r: Ptr<Unit>, length: Int): Wire
+internal fun nativeObject(r: Ptr<Unit>, length: Int): Wire !{}
 
 @Extern(name = "s8_get")
-internal fun nativeGet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire): Wire
+internal fun nativeGet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire): Wire !{}
 
 @Extern(name = "s8_set")
-internal fun nativeSet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire, value: Wire): Wire
+internal fun nativeSet(r: Ptr<Unit>, h: Ptr<Unit>?, key: Wire, value: Wire): Wire !{}
 
 @Extern(name = "s8_parse")
-internal fun nativeParse(r: Ptr<Unit>, source: Wire): Wire
+internal fun nativeParse(r: Ptr<Unit>, source: Wire): Wire !{}
 
 @Extern(name = "s8_stringify")
-internal fun nativeStringify(r: Ptr<Unit>, value: Wire, json: Boolean): Wire
+internal fun nativeStringify(r: Ptr<Unit>, value: Wire, json: Boolean): Wire !{}
 
 @Extern(name = "s8_bytes")
-internal fun nativeBytes(r: Ptr<Unit>, input: Ptr<Byte>, size: Long): Wire
+internal fun nativeBytes(r: Ptr<Unit>, input: Ptr<Byte>, size: Long): Wire !{}
 
 @Extern(name = "s8_read_bytes")
-internal fun nativeReadBytes(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+internal fun nativeReadBytes(r: Ptr<Unit>, h: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_end_read")
-internal fun nativeEndRead(r: Ptr<Unit>): Unit
+internal fun nativeEndRead(r: Ptr<Unit>): Unit !{}
 
 @Extern(name = "s8_clone_text")
-internal fun nativeCloneText(value: Wire): Wire
+internal fun nativeCloneText(value: Wire): Wire !{}
 
 @Extern(name = "s8_free_text")
-internal fun nativeFreeText(value: Wire): Unit
+internal fun nativeFreeText(value: Wire): Unit !{}
 
 @Extern(name = "s8_call")
 internal fun nativeCall(
@@ -76,79 +76,79 @@ internal fun nativeCall(
     receiver: Wire,
     args: Ptr<Wire>?,
     count: Int
-): Wire
+): Wire !{}
 
 @Extern(name = "s8_register")
 internal fun nativeRegister(
     r: Ptr<Unit>,
     name: Wire,
-    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int !{}>,
     context: Ptr<Unit>
-): Wire
+): Wire !{}
 
 @Extern(name = "s8_register_number")
 internal fun nativeRegisterNumber(
     r: Ptr<Unit>,
     name: Wire,
-    callback: FunPtr<(Double, Double) -> Double>
-): Wire
+    callback: FunPtr<(Double, Double) -> Double !{}>
+): Wire !{}
 
 @Extern(name = "s8_arg")
-internal fun nativeArg(frame: Ptr<Unit>, index: Int): Wire
+internal fun nativeArg(frame: Ptr<Unit>, index: Int): Wire !{}
 
 @Extern(name = "s8_return")
-internal fun nativeReturn(frame: Ptr<Unit>, result: Wire, failed: Boolean): Unit
+internal fun nativeReturn(frame: Ptr<Unit>, result: Wire, failed: Boolean): Unit !{}
 
 @Extern(name = "s8_resolver")
-internal fun nativeResolver(r: Ptr<Unit>): Wire
+internal fun nativeResolver(r: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_promise")
-internal fun nativePromise(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+internal fun nativePromise(r: Ptr<Unit>, h: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_settle")
-internal fun nativeSettle(r: Ptr<Unit>, h: Ptr<Unit>, value: Wire, reject: Boolean): Wire
+internal fun nativeSettle(r: Ptr<Unit>, h: Ptr<Unit>, value: Wire, reject: Boolean): Wire !{}
 
 @Extern(name = "s8_state")
-internal fun nativeState(r: Ptr<Unit>, h: Ptr<Unit>): Int
+internal fun nativeState(r: Ptr<Unit>, h: Ptr<Unit>): Int !{}
 
 @Extern(name = "s8_result")
-internal fun nativeResult(r: Ptr<Unit>, h: Ptr<Unit>): Wire
+internal fun nativeResult(r: Ptr<Unit>, h: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_unhandled")
-internal fun nativeUnhandled(r: Ptr<Unit>): Wire
+internal fun nativeUnhandled(r: Ptr<Unit>): Wire !{}
 
 @Extern(name = "s8_module")
-internal fun nativeModule(r: Ptr<Unit>, name: Wire, source: Wire): Wire
+internal fun nativeModule(r: Ptr<Unit>, name: Wire, source: Wire): Wire !{}
 
 @Extern(name = "s8_module_sync")
-internal fun nativeModuleSync(r: Ptr<Unit>, name: Wire): Wire
+internal fun nativeModuleSync(r: Ptr<Unit>, name: Wire): Wire !{}
 
 @Extern(name = "s8_set_loader")
 internal fun nativeSetLoader(
     r: Ptr<Unit>,
-    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int>,
+    callback: FunPtr<(Ptr<Unit>, Ptr<Unit>, Int, Ptr<Wire>) -> Int !{}>,
     context: Ptr<Unit>
-): Boolean
+): Boolean !{}
 
 @Extern(name = "s8_module_reply")
-internal fun nativeModuleReply(out: Ptr<Unit>, value: Wire): Unit
+internal fun nativeModuleReply(out: Ptr<Unit>, value: Wire): Unit !{}
 
 @Extern(name = "s8_stalled_await")
-internal fun nativeStalledAwait(r: Ptr<Unit>): Boolean
+internal fun nativeStalledAwait(r: Ptr<Unit>): Boolean !{}
 
 @Extern(name = "s8_inspect")
-internal fun nativeInspect(r: Ptr<Unit>, json: Wire): Wire
+internal fun nativeInspect(r: Ptr<Unit>, json: Wire): Wire !{}
 
 @Extern(name = "s8_watch")
 internal fun nativeWatch(
     r: Ptr<Unit>,
     h: Ptr<Unit>,
-    resume: FunPtr<(Ptr<Unit>) -> Int>,
+    resume: FunPtr<(Ptr<Unit>) -> Int !{}>,
     context: Ptr<Unit>
-): Long
+): Long !{}
 
 @Extern(name = "s8_unwatch")
-internal fun nativeUnwatch(r: Ptr<Unit>, id: Long): Unit
+internal fun nativeUnwatch(r: Ptr<Unit>, id: Long): Unit !{}
 
 @Extern(name = "s8_transfer")
 internal fun nativeTransfer(
@@ -157,16 +157,16 @@ internal fun nativeTransfer(
     bytes: Ptr<Byte>,
     size: Long,
     write: Boolean
-): Boolean
+): Boolean !{}
 
 @Extern(name = "s8_interrupt_key")
-internal fun nativeInterruptKey(runtime: Ptr<Unit>): Long
+internal fun nativeInterruptKey(runtime: Ptr<Unit>): Long !{}
 
 @Extern(name = "s8_interrupt")
-internal fun nativeInterrupt(key: Long): Boolean
+internal fun nativeInterrupt(key: Long): Boolean !{}
 
 @Extern(name = "s8_codec")
-internal fun nativeCodec(runtime: Ptr<Unit>): Boolean
+internal fun nativeCodec(runtime: Ptr<Unit>): Boolean !{}
 
 @Extern(name = "s8_utf8_codec")
-internal fun nativeUtf8Codec(runtime: Ptr<Unit>): Boolean
+internal fun nativeUtf8Codec(runtime: Ptr<Unit>): Boolean !{}

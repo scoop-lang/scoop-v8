@@ -8,5 +8,5 @@ version = "0.1.0"
 
 [dependencies]
 "scoop:scoop.core" = "0.1.0"
-"scoop:scoop.platform" = "0.1.1"
+"scoop:scoop.platform" = "0.2.0"
 "scoop:scoop.v8" = { path = "../.." }
